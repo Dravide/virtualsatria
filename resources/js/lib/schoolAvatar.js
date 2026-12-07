@@ -118,7 +118,7 @@ export function createSchoolAvatar({ role = 'siswa', accentColor = '#FF85BB' }) 
 
     if (isTeacher) {
         const batikStripe = new THREE.Mesh(SHARED_GEO.tie, SHARED_MAT.guruAccent);
-        batikStripe.position.set(0, 0.98, 0.175);
+        batikStripe.position.set(0, 0.98, 0.185);
         bodyRoot.add(batikStripe);
     } else {
         // SMP Collar, Navy Tie, OSIS Pocket Badge, and Colored Backpack
@@ -194,9 +194,9 @@ export function createSchoolAvatar({ role = 'siswa', accentColor = '#FF85BB' }) 
 
     if (isTeacher) {
         const gBar = new THREE.Mesh(SHARED_GEO.glassesBar, SHARED_MAT.glasses);
-        gBar.position.set(0, 0.03, 0.265);
+        gBar.position.set(0, 0.03, 0.285);
         const gL = new THREE.Mesh(SHARED_GEO.glassesLens, SHARED_MAT.glasses);
-        gL.position.set(-0.12, 0.02, 0.26);
+        gL.position.set(-0.12, 0.02, 0.28);
         const gR = gL.clone();
         gR.position.x = 0.12;
         headGroup.add(gBar, gL, gR);

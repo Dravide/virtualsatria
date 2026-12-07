@@ -164,16 +164,16 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
         renderer.setSize(container.clientWidth, container.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileDevice ? 1.5 : 2));
-        renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = isMobileDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+        renderer.shadowMap.enabled = !isMobileDevice;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-        const sun = new THREE.DirectionalLight(0xffffff, 0.88);
+        scene.add(new THREE.AmbientLight(0xffffff, isMobileDevice ? 1.05 : 0.85));
+        const sun = new THREE.DirectionalLight(0xffffff, isMobileDevice ? 0.65 : 0.88);
         sun.position.set(16, 28, 18);
-        sun.castShadow = true;
-        sun.shadow.mapSize.set(isMobileDevice ? 1024 : 2048, isMobileDevice ? 1024 : 2048);
+        sun.castShadow = !isMobileDevice;
+        sun.shadow.mapSize.set(2048, 2048);
         sun.shadow.camera.left = -30;
         sun.shadow.camera.right = 30;
         sun.shadow.camera.top = 22;
@@ -1143,13 +1143,14 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 rem.targetRotY = p.rot_y;
 
                 const dist = Math.hypot(rem.targetX - rem.x, rem.targetZ - rem.z);
-                if (dist > 9) {
+                if (dist > 9 || dist < 0.01) {
                     rem.x = rem.targetX;
                     rem.z = rem.targetZ;
                 } else {
                     rem.x += (rem.targetX - rem.x) * remoteSmooth;
                     rem.z += (rem.targetZ - rem.z) * remoteSmooth;
                 }
+                rem.mesh.visible = true;
                 rem.rotY += shortestAngleDiff(rem.rotY, rem.targetRotY) * rotSmooth;
 
                 const remMoving = !p.seat_id && (now < rem.movingUntil || dist > 0.04);
