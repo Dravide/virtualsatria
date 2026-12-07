@@ -84,7 +84,7 @@ export default function Login() {
 
                         <div className="mt-5 pt-4 border-t border-zinc-200 space-y-2">
                             <p className="text-xs font-medium text-zinc-500">Akun Demo Cepat (password: password):</p>
-                            <div className="grid grid-cols-3 gap-2">
+                            <div className="grid grid-cols-2 gap-2">
                                 <Button
                                     type="button"
                                     variant="outline"
@@ -103,6 +103,8 @@ export default function Login() {
                                     <UserCheck className="w-3.5 h-3.5" />
                                     Guru
                                 </Button>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
                                 <Button
                                     type="button"
                                     variant="outline"
@@ -110,7 +112,25 @@ export default function Login() {
                                     onClick={() => fillDemo('siswa@virtualsatria.test')}
                                 >
                                     <GraduationCap className="w-3.5 h-3.5" />
-                                    Siswa
+                                    Siswa 1
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => fillDemo('budi@virtualsatria.test')}
+                                >
+                                    <GraduationCap className="w-3.5 h-3.5" />
+                                    Budi
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => fillDemo('rina@virtualsatria.test')}
+                                >
+                                    <GraduationCap className="w-3.5 h-3.5" />
+                                    Rina
                                 </Button>
                             </div>
                         </div>

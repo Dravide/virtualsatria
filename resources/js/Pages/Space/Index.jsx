@@ -2,6 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CloudflareSfuAudioClient } from '../../lib/cloudflareSfu';
+import { createSchoolAvatar, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
 
 const PAIR_TABLES = [
     { slug: 'meja-1', name: 'Meja Ngobrol 1 (2 Kursi)', x: 10, z: 11.5, radius: 2.2 },
@@ -81,6 +82,8 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     const [sfuOpen, setSfuOpen] = useState(false);
     const [sfuError, setSfuError] = useState(null);
     const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+    const [speakerMode, setSpeakerMode] = useState('loudspeaker');
+    const [speakerMenuOpen, setSpeakerMenuOpen] = useState(false);
     const [notice, setNotice] = useState(null);
 
     const [uiState, setUiState] = useState({
@@ -95,6 +98,8 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
     const roomsRef = useRef(initialRooms);
     const participantsRef = useRef(initialParticipants);
+    const lastParticipantsSigRef = useRef('');
+    const lastUiSnapRef = useRef('');
     const sfuSessionRef = useRef(null);
     const sfuClientRef = useRef(null);
     const apiRef = useRef({});
@@ -110,13 +115,14 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     useEffect(() => {
         const client = new CloudflareSfuAudioClient({
             userId: meUser.id,
-            onStatusChange: ({ sessionId, micError, autoplayBlocked: blocked }) => {
+            onStatusChange: ({ sessionId, micError, autoplayBlocked: blocked, speakerMode: nextSpeaker }) => {
                 if (sessionId) {
                     sfuSessionRef.current = sessionId;
                     setSfuSessionId(sessionId);
                 }
                 if (micError !== undefined) setSfuError(micError);
                 if (blocked !== undefined) setAutoplayBlocked(blocked);
+                if (nextSpeaker) setSpeakerMode(nextSpeaker);
             },
         });
         sfuClientRef.current = client;
@@ -500,50 +506,13 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             scene.add(trunk, leaves);
         });
 
-        function createAvatar(bodyColor) {
-            const g = new THREE.Group();
-            const ring = new THREE.Mesh(
-                new THREE.RingGeometry(0.65, 0.8, 28),
-                new THREE.MeshBasicMaterial({ color: '#12B76A', side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-            );
-            ring.rotation.x = -Math.PI / 2;
-            ring.position.y = 0.04;
-            ring.visible = false;
-            g.add(ring);
-
-            const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor || '#FF85BB', roughness: 0.5 });
-            const bellyMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.6 });
-            const eyeMat = new THREE.MeshStandardMaterial({ color: '#09090B' });
-
-            const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.85, 0.65), bodyMat);
-            body.position.y = 0.75;
-            body.castShadow = true;
-            const head = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.55, 0.78), bodyMat);
-            head.position.set(0, 1.35, 0.12);
-            head.castShadow = true;
-            const belly = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.1), bellyMat);
-            belly.position.set(0, 0.72, 0.34);
-            const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), eyeMat);
-            eyeL.position.set(-0.18, 1.42, 0.51);
-            const eyeR = eyeL.clone();
-            eyeR.position.x = 0.18;
-            const footL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.34), bodyMat);
-            footL.position.set(-0.2, 0.16, 0.05);
-            const footR = footL.clone();
-            footR.position.x = 0.2;
-
-            g.add(body, head, belly, eyeL, eyeR, footL, footR);
-            g.userData = { ring, footL, footR };
-            scene.add(g);
-            return g;
-        }
-
+        const spawnOffsetX = ((meUser.id % 5) - 2) * 0.9;
         const localActor = {
             user_id: meUser.id,
             name: meUser.name,
             role: meUser.role,
             color: meUser.avatar_color || '#FF85BB',
-            x: isGuruOrAdmin ? -15 : 0,
+            x: isGuruOrAdmin ? -15 : spawnOffsetX,
             z: isGuruOrAdmin ? -11.5 : 10.5,
             rotY: isGuruOrAdmin ? 0 : Math.PI,
             seatId: null,
@@ -554,9 +523,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             micAllowed: isGuruOrAdmin,
             handRaised: false,
             walkPhase: 0,
-            mesh: createAvatar(meUser.avatar_color || '#FF85BB'),
+            mesh: createSchoolAvatar({ role: meUser.role, accentColor: meUser.avatar_color || '#FF85BB' }),
             labelEl: document.createElement('div'),
         };
+        scene.add(localActor.mesh);
         localActor.labelEl.className = 'char-label me';
         labelsLayer.appendChild(localActor.labelEl);
 
@@ -591,6 +561,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             if (localActor.seatId) occupiedSet.add(localActor.seatId);
             const roomSeats = seats.filter((s) => s.room === rm);
             const filledSeats = roomSeats.filter((s) => occupiedSet.has(s.id)).length;
+            const inStage = isInStageCoord(localActor.x, localActor.z);
+
+            const sig = `${rm}|${localActor.seatId ?? ''}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}|${inStage ? 1 : 0}|${filledSeats}`;
+            if (sig === lastUiSnapRef.current) return;
+            lastUiSnapRef.current = sig;
 
             setUiState({
                 room: rm,
@@ -598,7 +573,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 micOn: localActor.micOn,
                 micAllowed: localActor.micAllowed,
                 handRaised: localActor.handRaised,
-                inStage: isInStageCoord(localActor.x, localActor.z),
+                inStage,
                 filledSeats,
             });
         }
@@ -818,7 +793,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         };
         window.addEventListener('resize', onResize);
 
-        // Sequential sync loop (350ms) so requests never pile up on mobile
+        // Sequential sync loop (260ms) with zero unnecessary React re-renders
         let syncDisposed = false;
         let syncTimer = null;
         async function runSync() {
@@ -844,9 +819,19 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 });
                 if (res.ok) {
                     const data = await res.json();
-                    if (data?.rooms) setRoomsState(data.rooms);
-                    if (data?.participants) {
-                        setParticipantsState(data.participants);
+                    if (data?.rooms) {
+                        roomsRef.current = data.rooms;
+                        setRoomsState((prev) => {
+                            const changed = Object.keys(data.rooms).some(
+                                (k) => prev?.[k]?.door_locked !== data.rooms[k]?.door_locked
+                            );
+                            return changed ? data.rooms : prev;
+                        });
+                    }
+                    if (Array.isArray(data?.participants)) {
+                        // Immediately update ref for 60fps Three.js loop without waiting for React
+                        participantsRef.current = data.participants;
+
                         const selfP = data.participants.find((p) => p.user_id === meUser.id);
                         if (selfP && isSiswa) {
                             localActor.micAllowed = Boolean(selfP.mic_allowed);
@@ -855,13 +840,22 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             }
                             pushUiSnapshot();
                         }
+
+                        // Only re-render React UI when discrete room/audio/hand state changes (NOT x,z movement)
+                        const uiSig = data.participants
+                            .map((p) => `${p.user_id}:${p.room_slug}:${p.seat_id ?? ''}:${p.mic_on ? 1 : 0}:${p.mic_allowed ? 1 : 0}:${p.hand_raised ? 1 : 0}:${p.sfu_session_id ?? ''}:${p.sfu_track_name ?? ''}`)
+                            .join('|');
+                        if (uiSig !== lastParticipantsSigRef.current) {
+                            lastParticipantsSigRef.current = uiSig;
+                            setParticipantsState(data.participants);
+                        }
                     }
                 }
             } catch {
                 // ignore transient network errors
             } finally {
                 if (!syncDisposed) {
-                    syncTimer = setTimeout(runSync, 350);
+                    syncTimer = setTimeout(runSync, 260);
                 }
             }
         }
@@ -932,6 +926,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         let rafId = 0;
         let lastTime = performance.now();
         const proj = new THREE.Vector3();
+        const targetCamPos = new THREE.Vector3();
 
         function shortestAngleDiff(current, target) {
             let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -939,11 +934,33 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             return diff;
         }
 
+        function resolvePersonalSpace(nx, nz) {
+            if (localActor.seatId) return [nx, nz];
+            let rx = nx;
+            let rz = nz;
+            const minSep = 0.72;
+            remoteActors.forEach((rem) => {
+                if (rem.seatId) return;
+                const ddx = rx - rem.x;
+                const ddz = rz - rem.z;
+                const d = Math.hypot(ddx, ddz);
+                if (d > 0.001 && d < minSep) {
+                    const push = (minSep - d) * 0.55;
+                    rx += (ddx / d) * push;
+                    rz += (ddz / d) * push;
+                }
+            });
+            return [rx, rz];
+        }
+
         function animate(now = performance.now()) {
             rafId = requestAnimationFrame(animate);
-            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
             lastTime = now;
-            const smoothFactor = 1 - Math.exp(-8.5 * dt);
+            const nowMs = Date.now();
+            const remoteSmooth = 1 - Math.exp(-7.5 * dt);
+            const rotSmooth = 1 - Math.exp(-16 * dt);
+            const camSmooth = 1 - Math.exp(-8.5 * dt);
 
             // Sync 3D door visuals
             ['kelas', 'media'].forEach((key) => {
@@ -954,7 +971,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 d.panel.material.color.set(locked ? '#B42318' : '#16A34A');
             });
 
-            // Local Movement
+            // Time-delta Local Movement (consistent speed on 60Hz, 90Hz, 120Hz phones)
             let dx = joyDx;
             let dz = joyDz;
             if (keys['w'] || keys['arrowup']) dz -= 1;
@@ -963,19 +980,23 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             if (keys['d'] || keys['arrowright']) dx += 1;
 
             let moving = false;
+            const baseSpeed = 8.4 * dt;
+
             if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
                 standUpLocal();
                 localActor.pendingSeatId = null;
                 localActor.targetX = null;
                 localActor.targetZ = null;
                 const len = Math.hypot(dx, dz);
-                const speed = Math.min(1, len) * 0.14;
-                const nx = localActor.x + (dx / len) * speed;
-                const nz = localActor.z + (dz / len) * speed;
+                const step = Math.min(1, len) * baseSpeed;
+                let nx = localActor.x + (dx / len) * step;
+                let nz = localActor.z + (dz / len) * step;
+                [nx, nz] = resolvePersonalSpace(nx, nz);
                 if (!collidesWall(nx, localActor.z)) localActor.x = nx;
                 if (!collidesWall(localActor.x, nz)) localActor.z = nz;
-                localActor.rotY = Math.atan2(dx, dz);
-                localActor.walkPhase += 0.28;
+                const desiredRot = Math.atan2(dx, dz);
+                localActor.rotY += shortestAngleDiff(localActor.rotY, desiredRot) * rotSmooth;
+                localActor.walkPhase += dt * 15;
                 moving = true;
                 if (isSiswa) {
                     localActor.micOn = isInStageCoord(localActor.x, localActor.z)
@@ -985,7 +1006,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 pushUiSnapshot();
             } else if (localActor.targetX !== null && localActor.targetZ !== null) {
                 const dist = Math.hypot(localActor.targetX - localActor.x, localActor.targetZ - localActor.z);
-                if (dist < 0.16) {
+                if (dist <= Math.max(0.16, baseSpeed)) {
                     localActor.x = localActor.targetX;
                     localActor.z = localActor.targetZ;
                     localActor.targetX = null;
@@ -1001,8 +1022,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 } else {
                     const vx = (localActor.targetX - localActor.x) / dist;
                     const vz = (localActor.targetZ - localActor.z) / dist;
-                    const nx = localActor.x + vx * 0.15;
-                    const nz = localActor.z + vz * 0.15;
+                    let nx = localActor.x + vx * baseSpeed;
+                    let nz = localActor.z + vz * baseSpeed;
+                    if (!localActor.pendingSeatId) {
+                        [nx, nz] = resolvePersonalSpace(nx, nz);
+                    }
                     if (!collidesWall(nx, nz)) {
                         localActor.x = nx;
                         localActor.z = nz;
@@ -1010,58 +1034,58 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         localActor.targetX = null;
                         localActor.targetZ = null;
                     }
-                    localActor.rotY = Math.atan2(vx, vz);
-                    localActor.walkPhase += 0.28;
+                    const desiredRot = Math.atan2(vx, vz);
+                    localActor.rotY += shortestAngleDiff(localActor.rotY, desiredRot) * rotSmooth;
+                    localActor.walkPhase += dt * 15;
                     moving = true;
                     pushUiSnapshot();
                 }
             }
 
-            // Camera Follow (adaptive for portrait HP)
+            // Camera Follow (zero per-frame allocations)
             const isPortrait = container.clientWidth < 640;
-            const targetCamPos = isPortrait
-                ? new THREE.Vector3(localActor.x, 16.5, localActor.z + 15.0)
-                : new THREE.Vector3(localActor.x, 14.5, localActor.z + 13.5);
-            camera.position.lerp(targetCamPos, 0.08);
-            camera.lookAt(localActor.x, 0.6, localActor.z - 0.5);
+            targetCamPos.set(
+                localActor.x,
+                isPortrait ? 16.5 : 14.5,
+                localActor.z + (isPortrait ? 15.0 : 13.5)
+            );
+            camera.position.lerp(targetCamPos, camSmooth);
+            camera.lookAt(localActor.x, 0.75, localActor.z - 0.5);
 
-            // Render local avatar
-            localActor.mesh.position.set(localActor.x, localActor.seatId ? 0.2 : 0, localActor.z);
-            localActor.mesh.rotation.y = localActor.rotY;
-            const { ring, footL, footR } = localActor.mesh.userData;
-            if (moving) {
-                footL.rotation.x = Math.sin(localActor.walkPhase) * 0.5;
-                footR.rotation.x = -Math.sin(localActor.walkPhase) * 0.5;
-                localActor.mesh.position.y = Math.abs(Math.sin(localActor.walkPhase)) * 0.08;
-            } else {
-                footL.rotation.x = 0;
-                footR.rotation.x = 0;
-            }
+            // Render local SMP/Guru avatar
             const localSpk = canLocalSpeak() && localActor.micOn;
-            ring.visible = localSpk;
-            if (localSpk) {
-                const sc = 1 + Math.sin(Date.now() / 160) * 0.12;
-                ring.scale.set(sc, sc, 1);
-            }
+            localActor.mesh.position.set(localActor.x, localActor.seatId ? 0.14 : 0, localActor.z);
+            localActor.mesh.rotation.y = localActor.rotY;
+            updateSchoolAvatarPose(localActor.mesh, {
+                moving,
+                walkPhase: localActor.walkPhase,
+                sitting: Boolean(localActor.seatId),
+                handRaised: localActor.handRaised,
+                speaking: localSpk,
+                nowMs,
+            });
 
             const w = container.clientWidth;
             const h = container.clientHeight;
-            proj.set(localActor.x, localActor.seatId ? 2.15 : 1.95, localActor.z).project(camera);
+            proj.set(localActor.x, localActor.seatId ? 2.05 : 2.15, localActor.z).project(camera);
             localActor.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
             localActor.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
             localActor.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
-            localActor.labelEl.textContent = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
+            const localLblText = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
+            if (localActor.labelEl.textContent !== localLblText) {
+                localActor.labelEl.textContent = localLblText;
+            }
 
-            // Render remote avatars with smooth time-based interpolation + walk animation
-            const seenIds = new Set();
+            // Render remote avatars with hysteresis + 5s grace period (no blink/disappear!)
             participantsRef.current.forEach((p) => {
                 if (p.user_id === meUser.id) return;
-                seenIds.add(p.user_id);
                 let rem = remoteActors.get(p.user_id);
                 if (!rem) {
                     const lbl = document.createElement('div');
                     lbl.className = 'char-label';
                     labelsLayer.appendChild(lbl);
+                    const mesh = createSchoolAvatar({ role: p.role, accentColor: p.color });
+                    scene.add(mesh);
                     rem = {
                         x: p.x,
                         z: p.z,
@@ -1069,51 +1093,65 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         targetX: p.x,
                         targetZ: p.z,
                         targetRotY: p.rot_y,
+                        seatId: p.seat_id,
                         walkPhase: 0,
-                        mesh: createAvatar(p.color),
+                        movingUntil: 0,
+                        lastSeenAt: now,
+                        mesh,
                         labelEl: lbl,
                     };
                     remoteActors.set(p.user_id, rem);
+                }
+
+                rem.lastSeenAt = now;
+                rem.seatId = p.seat_id;
+
+                if (Math.hypot(p.x - rem.targetX, p.z - rem.targetZ) > 0.03 && !p.seat_id) {
+                    rem.movingUntil = now + 420;
                 }
                 rem.targetX = p.x;
                 rem.targetZ = p.z;
                 rem.targetRotY = p.rot_y;
 
                 const dist = Math.hypot(rem.targetX - rem.x, rem.targetZ - rem.z);
-                if (dist > 8) {
-                    // Teleport jump if very far
+                if (dist > 9) {
                     rem.x = rem.targetX;
                     rem.z = rem.targetZ;
                 } else {
-                    rem.x += (rem.targetX - rem.x) * smoothFactor;
-                    rem.z += (rem.targetZ - rem.z) * smoothFactor;
+                    rem.x += (rem.targetX - rem.x) * remoteSmooth;
+                    rem.z += (rem.targetZ - rem.z) * remoteSmooth;
                 }
-                rem.rotY += shortestAngleDiff(rem.rotY, rem.targetRotY) * smoothFactor;
+                rem.rotY += shortestAngleDiff(rem.rotY, rem.targetRotY) * rotSmooth;
 
-                const remMoving = dist > 0.05 && !p.seat_id;
-                const { ring: remRing, footL: remFootL, footR: remFootR } = rem.mesh.userData;
+                const remMoving = !p.seat_id && (now < rem.movingUntil || dist > 0.04);
                 if (remMoving) {
-                    rem.walkPhase += dt * 14;
-                    remFootL.rotation.x = Math.sin(rem.walkPhase) * 0.5;
-                    remFootR.rotation.x = -Math.sin(rem.walkPhase) * 0.5;
-                    rem.mesh.position.set(rem.x, Math.abs(Math.sin(rem.walkPhase)) * 0.08, rem.z);
-                } else {
-                    remFootL.rotation.x = 0;
-                    remFootR.rotation.x = 0;
-                    rem.mesh.position.set(rem.x, p.seat_id ? 0.2 : 0, rem.z);
+                    rem.walkPhase += dt * 14.5;
                 }
-                rem.mesh.rotation.y = rem.rotY;
-                remRing.visible = Boolean(p.mic_on);
 
-                proj.set(rem.x, p.seat_id ? 2.15 : 1.95, rem.z).project(camera);
+                rem.mesh.position.set(rem.x, p.seat_id ? 0.14 : 0, rem.z);
+                rem.mesh.rotation.y = rem.rotY;
+                updateSchoolAvatarPose(rem.mesh, {
+                    moving: remMoving,
+                    walkPhase: rem.walkPhase,
+                    sitting: Boolean(p.seat_id),
+                    handRaised: Boolean(p.hand_raised),
+                    speaking: Boolean(p.mic_on),
+                    nowMs,
+                });
+
+                proj.set(rem.x, p.seat_id ? 2.05 : 2.15, rem.z).project(camera);
                 rem.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
                 rem.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 rem.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
-                rem.labelEl.textContent = `${p.hand_raised ? '✋ ' : ''}${p.name}${p.mic_on ? ' 🎙️' : ''}`;
+                const remLblText = `${p.hand_raised ? '✋ ' : ''}${p.name}${p.mic_on ? ' 🎙️' : ''}`;
+                if (rem.labelEl.textContent !== remLblText) {
+                    rem.labelEl.textContent = remLblText;
+                }
             });
 
+            // Only remove remote actor if unseen for > 5 seconds (prevents blink on transient packet/poll delay)
             remoteActors.forEach((rem, uid) => {
-                if (!seenIds.has(uid)) {
+                if (now - rem.lastSeenAt > 5000) {
                     scene.remove(rem.mesh);
                     rem.labelEl.remove();
                     remoteActors.delete(uid);
@@ -1319,6 +1357,47 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         </div>
                     </div>
 
+                    {/* Loudspeaker Floating Menu */}
+                    {speakerMenuOpen && (
+                        <div
+                            className={`absolute z-30 w-52 rounded-2xl border border-zinc-200 bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur ${
+                                isSiswa ? 'right-2.5 bottom-28' : 'bottom-16 left-3'
+                            }`}
+                        >
+                            <div className="px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                                Output Suara (HP)
+                            </div>
+                            {[
+                                { id: 'loudspeaker', icon: '🔊', label: 'Loudspeaker (Keras)', sub: 'Speaker HP + Boost' },
+                                { id: 'normal', icon: '🎧', label: 'Normal / Earphone', sub: 'Volume standar' },
+                                { id: 'mute', icon: '🔇', label: 'Matikan Suara', sub: 'Bisukan suara masuk' },
+                            ].map((opt) => (
+                                <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => {
+                                        sfuClientRef.current?.setSpeakerMode(opt.id);
+                                        setSpeakerMode(opt.id);
+                                        setSpeakerMenuOpen(false);
+                                    }}
+                                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left cursor-pointer transition-colors ${
+                                        speakerMode === opt.id
+                                            ? 'bg-zinc-900 text-white'
+                                            : 'text-zinc-900 hover:bg-zinc-100'
+                                    }`}
+                                >
+                                    <span className="text-base">{opt.icon}</span>
+                                    <div className="leading-tight">
+                                        <div className="font-semibold">{opt.label}</div>
+                                        <div className={`text-[10px] ${speakerMode === opt.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
+                                            {opt.sub}
+                                        </div>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
                     {/* Controls Dock (Icon-only floating for Siswa, full labeled bar for Guru) */}
                     <div
                         className={
@@ -1339,6 +1418,28 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             >
                                 <span>{canSpeakNow ? '🎙️' : '🔒'}</span>
                                 {!isSiswa && <span className="ml-1">{canSpeakNow ? (uiState.micOn ? 'Mic: ON' : 'Mic: OFF') : 'Terkunci'}</span>}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setSpeakerMenuOpen((v) => !v)}
+                                title="Menu Loudspeaker / Output Suara"
+                                className={`inline-flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer ${
+                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5'
+                                } ${
+                                    speakerMode === 'loudspeaker'
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                        : speakerMode === 'mute'
+                                          ? 'border-red-200 bg-red-50 text-red-700'
+                                          : 'border-zinc-200 bg-white text-zinc-900'
+                                }`}
+                            >
+                                <span>{speakerMode === 'loudspeaker' ? '🔊' : speakerMode === 'normal' ? '🎧' : '🔇'}</span>
+                                {!isSiswa && (
+                                    <span className="ml-1">
+                                        {speakerMode === 'loudspeaker' ? 'Loudspeaker' : speakerMode === 'normal' ? 'Earphone' : 'Mute'}
+                                    </span>
+                                )}
                             </button>
 
                             {isSiswa && (

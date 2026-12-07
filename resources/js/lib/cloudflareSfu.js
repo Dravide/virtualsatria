@@ -40,8 +40,12 @@ export class CloudflareSfuAudioClient {
         this.localTrack = null;
         this.localTransceiver = null;
         this.published = false;
-        this.subscribed = new Map(); // key -> { mid, audioEl }
+        this.subscribed = new Map(); // key -> { mid, audioEl, sourceNode }
+        this.remoteEntries = new Set(); // { audioEl, sourceNode }
         this.audioContainer = null;
+        this.audioCtx = null;
+        this.masterGain = null;
+        this.speakerMode = 'loudspeaker'; // 'loudspeaker' | 'normal' | 'mute'
         this.autoplayBlocked = false;
         this.desiredMicEnabled = false;
         this.queue = Promise.resolve();
@@ -56,12 +60,102 @@ export class CloudflareSfuAudioClient {
         return this.queue;
     }
 
+    ensureAudioGraph() {
+        if (this.audioCtx) return true;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return false;
+            this.audioCtx = new AudioCtx();
+            this.masterGain = this.audioCtx.createGain();
+            this.masterGain.gain.value = this.getGainForMode(this.speakerMode);
+            this.masterGain.connect(this.audioCtx.destination);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    getGainForMode(mode) {
+        if (mode === 'mute') return 0;
+        if (mode === 'loudspeaker') return 2.2;
+        return 1.0;
+    }
+
+    async applyOutputSink(mode) {
+        if (!navigator.mediaDevices?.enumerateDevices) return;
+        try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const outputs = devices.filter((d) => d.kind === 'audiooutput' && d.deviceId);
+            if (outputs.length === 0) return;
+
+            let targetDevice = null;
+            if (mode === 'loudspeaker') {
+                targetDevice = outputs.find((d) => /speaker|loud|hands-free/i.test(d.label));
+            } else if (mode === 'normal') {
+                targetDevice = outputs.find((d) => /headset|headphone|earpiece|bluetooth|wired/i.test(d.label))
+                    || outputs.find((d) => d.deviceId === 'default');
+            }
+
+            const sinkId = targetDevice?.deviceId || 'default';
+
+            if (this.audioCtx && typeof this.audioCtx.setSinkId === 'function') {
+                await this.audioCtx.setSinkId(sinkId).catch(() => {});
+            }
+
+            this.remoteEntries.forEach(({ audioEl }) => {
+                if (audioEl && typeof audioEl.setSinkId === 'function') {
+                    audioEl.setSinkId(sinkId).catch(() => {});
+                }
+            });
+        } catch {
+            // ignore sink selection errors on unsupported mobile browsers
+        }
+    }
+
+    async setSpeakerMode(mode) {
+        this.speakerMode = mode;
+        const hasGraph = this.ensureAudioGraph();
+
+        if (hasGraph && this.audioCtx && this.masterGain) {
+            if (this.audioCtx.state === 'suspended') {
+                await this.audioCtx.resume().catch(() => {});
+            }
+            this.masterGain.gain.setTargetAtTime(
+                this.getGainForMode(mode),
+                this.audioCtx.currentTime,
+                0.03
+            );
+        }
+
+        this.remoteEntries.forEach((entry) => {
+            const { audioEl, usingGraph } = entry;
+            if (!audioEl) return;
+            if (usingGraph) {
+                // Keep element muted so Chromium pumps WebRTC stream while GainNode plays boosted audio
+                audioEl.muted = true;
+            } else {
+                audioEl.muted = mode === 'mute';
+                audioEl.volume = 1;
+            }
+            if (mode !== 'mute') {
+                audioEl.play().catch(() => {});
+            }
+        });
+
+        if (mode !== 'mute') {
+            await this.applyOutputSink(mode);
+        }
+
+        this.onStatusChange?.({ speakerMode: mode });
+    }
+
     unlockAudio() {
+        if (this.audioCtx && this.audioCtx.state === 'suspended') {
+            this.audioCtx.resume().catch(() => {});
+        }
         if (!this.audioContainer) return;
         const audios = this.audioContainer.querySelectorAll('audio');
         audios.forEach((audio) => {
-            audio.muted = false;
-            audio.volume = 1;
             audio.play()
                 .then(() => {
                     if (this.autoplayBlocked) {
@@ -117,21 +211,46 @@ export class CloudflareSfuAudioClient {
                 const audio = document.createElement('audio');
                 audio.autoplay = true;
                 audio.playsInline = true;
-                audio.muted = false;
-                audio.volume = 1;
                 audio.srcObject = stream;
                 this.audioContainer?.appendChild(audio);
+
+                let sourceNode = null;
+                let usingGraph = false;
+                if (this.ensureAudioGraph() && this.audioCtx && this.masterGain) {
+                    try {
+                        sourceNode = this.audioCtx.createMediaStreamSource(stream);
+                        sourceNode.connect(this.masterGain);
+                        usingGraph = true;
+                        if (this.audioCtx.state === 'suspended') {
+                            this.audioCtx.resume().catch(() => {});
+                        }
+                    } catch {
+                        usingGraph = false;
+                    }
+                }
+
+                if (usingGraph) {
+                    audio.muted = true;
+                } else {
+                    audio.muted = this.speakerMode === 'mute';
+                    audio.volume = 1;
+                }
+
+                const remoteEntry = { audioEl: audio, sourceNode, usingGraph };
+                this.remoteEntries.add(remoteEntry);
 
                 audio.play().catch(() => {
                     this.autoplayBlocked = true;
                     this.onStatusChange?.({ autoplayBlocked: true });
                 });
 
+                this.applyOutputSink(this.speakerMode);
+
                 const mid = event.transceiver?.mid;
                 if (mid) {
                     for (const entry of this.subscribed.values()) {
                         if (entry.mid === mid) {
-                            entry.audioEl = audio;
+                            entry.remoteEntry = remoteEntry;
                         }
                     }
                 }
@@ -142,6 +261,7 @@ export class CloudflareSfuAudioClient {
             sessionId: this.sessionId,
             simulated: this.simulated,
             micError: null,
+            speakerMode: this.speakerMode,
         });
 
         if (this.desiredMicEnabled) {
@@ -181,6 +301,9 @@ export class CloudflareSfuAudioClient {
                 this.localTrack = this.localStream.getAudioTracks()[0];
                 this.localTrack.enabled = enabled;
 
+                // Re-apply loudspeaker routing after getUserMedia switches mobile OS to voice mode
+                await this.applyOutputSink(this.speakerMode);
+
                 if (!this.published && this.pc) {
                     this.localTransceiver = this.pc.addTransceiver(this.localTrack, { direction: 'sendonly' });
                     const offer = await this.pc.createOffer();
@@ -217,7 +340,6 @@ export class CloudflareSfuAudioClient {
                         await this.pc.setRemoteDescription(new RTCSessionDescription(data.sessionDescription));
                     }
 
-                    // Wait until ICE is connected and initial RTP packets reach Cloudflare SFU
                     await waitForIceConnected(this.pc);
                     await new Promise((r) => setTimeout(r, 300));
 
@@ -243,12 +365,15 @@ export class CloudflareSfuAudioClient {
                 }
             });
 
-            // Close tracks no longer in room or muted
             const toClose = [];
             for (const [key, entry] of this.subscribed.entries()) {
                 if (!desired.has(key)) {
                     if (entry.mid) toClose.push({ mid: entry.mid });
-                    entry.audioEl?.remove();
+                    if (entry.remoteEntry) {
+                        entry.remoteEntry.sourceNode?.disconnect();
+                        entry.remoteEntry.audioEl?.remove();
+                        this.remoteEntries.delete(entry.remoteEntry);
+                    }
                     this.subscribed.delete(key);
                 }
             }
@@ -260,7 +385,6 @@ export class CloudflareSfuAudioClient {
                 });
             }
 
-            // Pull newly active speakers
             const toPull = [];
             for (const [key, speaker] of desired.entries()) {
                 if (!this.subscribed.has(key)) {
@@ -294,7 +418,7 @@ export class CloudflareSfuAudioClient {
             (data.tracks || []).forEach((t, idx) => {
                 const key = toPull[idx]?.key;
                 if (key && t.mid && !t.errorCode) {
-                    this.subscribed.set(key, { mid: t.mid, audioEl: null });
+                    this.subscribed.set(key, { mid: t.mid, remoteEntry: null });
                 }
             });
 
@@ -318,8 +442,13 @@ export class CloudflareSfuAudioClient {
         window.removeEventListener('pointerdown', this.unlockAudio);
         window.removeEventListener('keydown', this.unlockAudio);
         this.localStream?.getTracks().forEach((t) => t.stop());
-        this.subscribed.forEach((entry) => entry.audioEl?.remove());
+        this.remoteEntries.forEach((entry) => {
+            entry.sourceNode?.disconnect();
+            entry.audioEl?.remove();
+        });
+        this.remoteEntries.clear();
         this.subscribed.clear();
+        this.audioCtx?.close().catch(() => {});
         this.audioContainer?.remove();
         this.pc?.close();
     }
