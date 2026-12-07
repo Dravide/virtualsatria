@@ -1,5 +1,4 @@
 import { Head, useForm } from '@inertiajs/react';
-import { GraduationCap, ShieldCheck, UserCheck } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
@@ -14,14 +13,6 @@ export default function Login() {
     function submit(e) {
         e.preventDefault();
         post('/login');
-    }
-
-    function fillDemo(username) {
-        setData({
-            username,
-            password: 'password',
-            remember: true,
-        });
     }
 
     return (
@@ -54,7 +45,7 @@ export default function Login() {
                                     autoCorrect="off"
                                     value={data.username}
                                     onChange={(e) => setData('username', e.target.value)}
-                                    placeholder="contoh: siswa"
+                                    placeholder="Masukkan username"
                                     required
                                 />
                                 {errors.username && (
@@ -83,59 +74,6 @@ export default function Login() {
                                 {processing ? 'Memproses...' : 'Masuk'}
                             </Button>
                         </form>
-
-                        <div className="mt-5 pt-4 border-t border-zinc-200 space-y-2">
-                            <p className="text-xs font-medium text-zinc-500">Akun Demo Cepat (password: password):</p>
-                            <div className="grid grid-cols-2 gap-2">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => fillDemo('admin')}
-                                >
-                                    <ShieldCheck className="w-3.5 h-3.5" />
-                                    Admin
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => fillDemo('guru')}
-                                >
-                                    <UserCheck className="w-3.5 h-3.5" />
-                                    Guru
-                                </Button>
-                            </div>
-                            <div className="grid grid-cols-3 gap-2">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => fillDemo('siswa')}
-                                >
-                                    <GraduationCap className="w-3.5 h-3.5" />
-                                    Siswa 1
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => fillDemo('budi')}
-                                >
-                                    <GraduationCap className="w-3.5 h-3.5" />
-                                    Budi
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => fillDemo('rina')}
-                                >
-                                    <GraduationCap className="w-3.5 h-3.5" />
-                                    Rina
-                                </Button>
-                            </div>
-                        </div>
                     </CardContent>
                 </Card>
             </div>
