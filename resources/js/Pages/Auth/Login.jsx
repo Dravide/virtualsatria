@@ -6,7 +6,7 @@ import { Input } from '../../components/ui/input';
 
 export default function Login() {
     const { data, setData, post, processing, errors } = useForm({
-        email: '',
+        username: '',
         password: '',
         remember: false,
     });
@@ -16,9 +16,9 @@ export default function Login() {
         post('/login');
     }
 
-    function fillDemo(email) {
+    function fillDemo(username) {
         setData({
-            email,
+            username,
             password: 'password',
             remember: true,
         });
@@ -39,24 +39,26 @@ export default function Login() {
                 <Card>
                     <CardHeader>
                         <CardTitle>Masuk Akun</CardTitle>
-                        <CardDescription>Gunakan email dan password terdaftar.</CardDescription>
+                        <CardDescription>Gunakan username dan password terdaftar.</CardDescription>
                     </CardHeader>
                     <CardContent>
                         <form onSubmit={submit} className="space-y-4">
                             <div className="space-y-1.5">
-                                <label className="text-xs font-medium text-zinc-700" htmlFor="email">
-                                    Email
+                                <label className="text-xs font-medium text-zinc-700" htmlFor="username">
+                                    Username
                                 </label>
                                 <Input
-                                    id="email"
-                                    type="email"
-                                    value={data.email}
-                                    onChange={(e) => setData('email', e.target.value)}
-                                    placeholder="nama@virtualsatria.test"
+                                    id="username"
+                                    type="text"
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
+                                    value={data.username}
+                                    onChange={(e) => setData('username', e.target.value)}
+                                    placeholder="contoh: siswa"
                                     required
                                 />
-                                {errors.email && (
-                                    <p className="text-xs text-red-600">{errors.email}</p>
+                                {errors.username && (
+                                    <p className="text-xs text-red-600">{errors.username}</p>
                                 )}
                             </div>
 
@@ -89,7 +91,7 @@ export default function Login() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => fillDemo('admin@virtualsatria.test')}
+                                    onClick={() => fillDemo('admin')}
                                 >
                                     <ShieldCheck className="w-3.5 h-3.5" />
                                     Admin
@@ -98,7 +100,7 @@ export default function Login() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => fillDemo('guru@virtualsatria.test')}
+                                    onClick={() => fillDemo('guru')}
                                 >
                                     <UserCheck className="w-3.5 h-3.5" />
                                     Guru
@@ -109,7 +111,7 @@ export default function Login() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => fillDemo('siswa@virtualsatria.test')}
+                                    onClick={() => fillDemo('siswa')}
                                 >
                                     <GraduationCap className="w-3.5 h-3.5" />
                                     Siswa 1
@@ -118,7 +120,7 @@ export default function Login() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => fillDemo('budi@virtualsatria.test')}
+                                    onClick={() => fillDemo('budi')}
                                 >
                                     <GraduationCap className="w-3.5 h-3.5" />
                                     Budi
@@ -127,7 +129,7 @@ export default function Login() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => fillDemo('rina@virtualsatria.test')}
+                                    onClick={() => fillDemo('rina')}
                                 >
                                     <GraduationCap className="w-3.5 h-3.5" />
                                     Rina

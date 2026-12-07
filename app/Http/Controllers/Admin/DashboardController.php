@@ -39,7 +39,7 @@ class DashboardController extends Controller
         $users = User::query()
             ->orderBy('role')
             ->orderBy('name')
-            ->get(['id', 'name', 'email', 'role', 'avatar_color', 'created_at']);
+            ->get(['id', 'name', 'username', 'email', 'role', 'avatar_color', 'created_at']);
 
         return Inertia::render('Admin/Dashboard', [
             'stats' => [
@@ -57,7 +57,8 @@ class DashboardController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'email' => ['required', 'email', 'max:160', 'unique:users,email'],
+            'username' => ['required', 'string', 'max:60', 'alpha_dash', 'unique:users,username'],
+            'email' => ['nullable', 'email', 'max:160', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6'],
             'role' => ['required', Rule::enum(UserRole::class)],
             'avatar_color' => ['nullable', 'string', 'max:20'],
@@ -65,7 +66,8 @@ class DashboardController extends Controller
 
         User::query()->create([
             'name' => $validated['name'],
-            'email' => $validated['email'],
+            'username' => strtolower(trim($validated['username'])),
+            'email' => $validated['email'] ?? null,
             'password' => Hash::make($validated['password']),
             'role' => $validated['role'],
             'avatar_color' => ($validated['avatar_color'] ?? null) ?: ($validated['role'] === 'guru' ? '#021A54' : '#FF85BB'),

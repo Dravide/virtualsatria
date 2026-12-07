@@ -37,15 +37,15 @@ it('redirects admin to admin dashboard and guru or siswa directly to virtual spa
     $guru = User::factory()->guru()->create();
     $siswa = User::factory()->siswa()->create();
 
-    $this->post('/login', ['email' => $admin->email, 'password' => 'password'])
+    $this->post('/login', ['username' => $admin->username, 'password' => 'password'])
         ->assertRedirect(route('admin.dashboard'));
     $this->post('/logout');
 
-    $this->post('/login', ['email' => $guru->email, 'password' => 'password'])
+    $this->post('/login', ['username' => $guru->username, 'password' => 'password'])
         ->assertRedirect(route('space.index'));
     $this->post('/logout');
 
-    $this->post('/login', ['email' => $siswa->email, 'password' => 'password'])
+    $this->post('/login', ['username' => $siswa->username, 'password' => 'password'])
         ->assertRedirect(route('space.index'));
 });
 
@@ -65,13 +65,13 @@ it('allows admin to create users and toggle room door lock', function (): void {
 
     $this->actingAs($admin)->post('/admin/users', [
         'name' => 'Siswa Baru',
-        'email' => 'baru@virtualsatria.test',
+        'username' => 'siswa_baru',
         'password' => 'password',
         'role' => 'siswa',
     ])->assertRedirect();
 
     $this->assertDatabaseHas('users', [
-        'email' => 'baru@virtualsatria.test',
+        'username' => 'siswa_baru',
         'role' => 'siswa',
     ]);
 

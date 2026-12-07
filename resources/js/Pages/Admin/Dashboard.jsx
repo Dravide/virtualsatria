@@ -13,7 +13,7 @@ export default function Dashboard({ stats, rooms, users }) {
 
     const { data, setData, post, processing, errors, reset } = useForm({
         name: '',
-        email: '',
+        username: '',
         password: 'password',
         role: 'siswa',
         avatar_color: '#FF85BB',
@@ -59,7 +59,7 @@ export default function Dashboard({ stats, rooms, users }) {
                         </div>
                         <div>
                             <div className="text-sm font-semibold">Virtual Satria Admin</div>
-                            <div className="text-xs text-zinc-500">{auth.user.email}</div>
+                            <div className="text-xs text-zinc-500">@{auth.user.username}</div>
                         </div>
                     </div>
 
@@ -223,13 +223,13 @@ export default function Dashboard({ stats, rooms, users }) {
                                 </div>
                                 <div>
                                     <Input
-                                        type="email"
-                                        placeholder="Email"
-                                        value={data.email}
-                                        onChange={(e) => setData('email', e.target.value)}
+                                        type="text"
+                                        placeholder="Username (tanpa spasi)"
+                                        value={data.username}
+                                        onChange={(e) => setData('username', e.target.value)}
                                         required
                                     />
-                                    {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email}</p>}
+                                    {errors.username && <p className="mt-1 text-xs text-red-600">{errors.username}</p>}
                                 </div>
                                 <div>
                                     <Input
@@ -263,7 +263,7 @@ export default function Dashboard({ stats, rooms, users }) {
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>Nama</TableHead>
-                                    <TableHead>Email</TableHead>
+                                    <TableHead>Username</TableHead>
                                     <TableHead>Role</TableHead>
                                     <TableHead>Redirect Login</TableHead>
                                     <TableHead className="text-right">Aksi</TableHead>
@@ -273,7 +273,7 @@ export default function Dashboard({ stats, rooms, users }) {
                                 {users.map((user) => (
                                     <TableRow key={user.id}>
                                         <TableCell className="font-medium">{user.name}</TableCell>
-                                        <TableCell className="text-zinc-500">{user.email}</TableCell>
+                                        <TableCell className="font-mono text-xs text-zinc-600">@{user.username}</TableCell>
                                         <TableCell>
                                             <Badge variant={roleBadgeVariant(user.role)}>{user.role}</Badge>
                                         </TableCell>

@@ -36,9 +36,10 @@ class VirtualSpaceSeeder extends Seeder
         }
 
         User::query()->updateOrCreate(
-            ['email' => 'admin@virtualsatria.test'],
+            ['username' => 'admin'],
             [
                 'name' => 'Administrator',
+                'email' => 'admin@virtualsatria.test',
                 'password' => Hash::make('password'),
                 'role' => UserRole::Admin,
                 'avatar_color' => '#09090B',
@@ -46,9 +47,10 @@ class VirtualSpaceSeeder extends Seeder
         );
 
         User::query()->updateOrCreate(
-            ['email' => 'guru@virtualsatria.test'],
+            ['username' => 'guru'],
             [
                 'name' => 'Bu Sari (Guru)',
+                'email' => 'guru@virtualsatria.test',
                 'password' => Hash::make('password'),
                 'role' => UserRole::Guru,
                 'avatar_color' => '#021A54',
@@ -56,17 +58,18 @@ class VirtualSpaceSeeder extends Seeder
         );
 
         $students = [
-            ['email' => 'siswa@virtualsatria.test', 'name' => 'Siswa Demo', 'color' => '#FF85BB'],
-            ['email' => 'budi@virtualsatria.test', 'name' => 'Budi', 'color' => '#3B82F6'],
-            ['email' => 'rina@virtualsatria.test', 'name' => 'Rina', 'color' => '#10B981'],
-            ['email' => 'dewi@virtualsatria.test', 'name' => 'Dewi', 'color' => '#8B5CF6'],
+            ['username' => 'siswa', 'email' => 'siswa@virtualsatria.test', 'name' => 'Siswa Demo', 'color' => '#FF85BB'],
+            ['username' => 'budi', 'email' => 'budi@virtualsatria.test', 'name' => 'Budi', 'color' => '#3B82F6'],
+            ['username' => 'rina', 'email' => 'rina@virtualsatria.test', 'name' => 'Rina', 'color' => '#10B981'],
+            ['username' => 'dewi', 'email' => 'dewi@virtualsatria.test', 'name' => 'Dewi', 'color' => '#8B5CF6'],
         ];
 
         foreach ($students as $student) {
             User::query()->updateOrCreate(
-                ['email' => $student['email']],
+                ['username' => $student['username']],
                 [
                     'name' => $student['name'],
+                    'email' => $student['email'],
                     'password' => Hash::make('password'),
                     'role' => UserRole::Siswa,
                     'avatar_color' => $student['color'],
