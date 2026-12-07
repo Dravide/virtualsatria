@@ -157,7 +157,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#CBE4F9');
 
-        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 150);
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.5, 120);
         camera.position.set(0, 16, 22);
 
         const isMobileDevice = container.clientWidth < 768;
@@ -392,7 +392,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
         const gzRoof = new THREE.Mesh(
             new THREE.ConeGeometry(5.3, 1.7, 8),
-            new THREE.MeshStandardMaterial({ color: '#9A3412', roughness: 0.65, transparent: true, opacity: 0.85 })
+            new THREE.MeshStandardMaterial({ color: '#9A3412', roughness: 0.65 })
         );
         gzRoof.position.set(GAZEBO_POS.x, 4.0, GAZEBO_POS.z);
         gzRoof.rotation.y = Math.PI / 8;
@@ -462,7 +462,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const umbrellaColors = ['#FB7185', '#38BDF8', '#34D399', '#A78BFA'];
             const umbrella = new THREE.Mesh(
                 new THREE.ConeGeometry(1.65, 0.65, 12),
-                new THREE.MeshStandardMaterial({ color: umbrellaColors[idx % 4], roughness: 0.6, transparent: true, opacity: 0.85 })
+                new THREE.MeshStandardMaterial({ color: umbrellaColors[idx % 4], roughness: 0.6 })
             );
             umbrella.position.set(tbl.x, 2.85, tbl.z);
             umbrella.castShadow = true;
