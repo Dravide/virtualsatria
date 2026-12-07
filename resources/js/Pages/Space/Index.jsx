@@ -520,8 +520,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             pendingSeatId: null,
             targetX: null,
             targetZ: null,
-            micOn: isGuruOrAdmin,
+            micOn: isGuruOrAdmin || Boolean(ROOMS_META[isGuruOrAdmin ? 'kelas' : 'yard']?.openChat),
             micAllowed: isGuruOrAdmin,
+            userMutedOpen: false,
+            lastRoom: isGuruOrAdmin ? 'kelas' : 'yard',
             handRaised: false,
             walkPhase: 0,
             mesh: createSchoolAvatar({ role: meUser.role, accentColor: meUser.avatar_color || '#FF85BB' }),
@@ -558,11 +560,28 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
         function pushUiSnapshot() {
             const rm = getRoomOfCoord(localActor.x, localActor.z);
+            const inStage = isInStageCoord(localActor.x, localActor.z);
+            const isOpenChat = Boolean(ROOMS_META[rm]?.openChat);
+
+            if (isSiswa && rm !== localActor.lastRoom) {
+                const prevOpenChat = Boolean(ROOMS_META[localActor.lastRoom]?.openChat);
+                localActor.lastRoom = rm;
+                if (isOpenChat) {
+                    if (!prevOpenChat) {
+                        localActor.userMutedOpen = false;
+                    }
+                    if (!localActor.userMutedOpen) {
+                        localActor.micOn = true;
+                    }
+                } else {
+                    localActor.micOn = inStage ? true : Boolean(localActor.micAllowed);
+                }
+            }
+
             const occupiedSet = new Set(participantsRef.current.map((p) => p.seat_id).filter(Boolean));
             if (localActor.seatId) occupiedSet.add(localActor.seatId);
             const roomSeats = seats.filter((s) => s.room === rm);
             const filledSeats = roomSeats.filter((s) => occupiedSet.has(s.id)).length;
-            const inStage = isInStageCoord(localActor.x, localActor.z);
 
             const sig = `${rm}|${localActor.seatId ?? ''}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}|${inStage ? 1 : 0}|${filledSeats}`;
             if (sig === lastUiSnapRef.current) return;
@@ -656,6 +675,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             toggleMic() {
                 if (!canLocalSpeak()) return;
                 localActor.micOn = !localActor.micOn;
+                const rm = getRoomOfCoord(localActor.x, localActor.z);
+                if (isSiswa && ROOMS_META[rm]?.openChat) {
+                    localActor.userMutedOpen = !localActor.micOn;
+                }
                 pushUiSnapshot();
             },
             toggleHand() {
@@ -1000,9 +1023,14 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 localActor.walkPhase += dt * 15;
                 moving = true;
                 if (isSiswa) {
-                    localActor.micOn = isInStageCoord(localActor.x, localActor.z)
-                        ? true
-                        : (localActor.micAllowed ? localActor.micOn : false);
+                    const curRm = getRoomOfCoord(localActor.x, localActor.z);
+                    if (ROOMS_META[curRm]?.openChat) {
+                        if (!localActor.userMutedOpen) localActor.micOn = true;
+                    } else {
+                        localActor.micOn = isInStageCoord(localActor.x, localActor.z)
+                            ? true
+                            : (localActor.micAllowed ? localActor.micOn : false);
+                    }
                 }
                 pushUiSnapshot();
             } else if (localActor.targetX !== null && localActor.targetZ !== null) {
