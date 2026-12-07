@@ -56,10 +56,57 @@ export class CloudflareSfuAudioClient {
     }
 
     async init() {
+        this.pc = new RTCPeerConnection({
+            iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }],
+            bundlePolicy: 'max-bundle',
+        });
+
+        this.audioContainer = document.createElement('div');
+        this.audioContainer.style.display = 'none';
+        document.body.appendChild(this.audioContainer);
+
+        window.addEventListener('pointerdown', this.unlockAudio, { passive: true });
+        window.addEventListener('keydown', this.unlockAudio, { passive: true });
+
+        this.pc.ontrack = (event) => {
+            const stream = event.streams?.[0] || new MediaStream([event.track]);
+            const audio = document.createElement('audio');
+            audio.autoplay = true;
+            audio.playsInline = true;
+            audio.muted = false;
+            audio.volume = 1;
+            audio.srcObject = stream;
+            this.audioContainer?.appendChild(audio);
+
+            audio.play().catch(() => {
+                this.autoplayBlocked = true;
+                this.onStatusChange?.({ autoplayBlocked: true });
+            });
+
+            const mid = event.transceiver?.mid;
+            if (mid) {
+                for (const entry of this.subscribed.values()) {
+                    if (entry.mid === mid) {
+                        entry.audioEl = audio;
+                    }
+                }
+            }
+        };
+
+        // Initial offer SDP required by Cloudflare Realtime /sessions/new
+        this.pc.addTransceiver('audio', { direction: 'recvonly' });
+        const initOffer = await this.pc.createOffer();
+        await this.pc.setLocalDescription(initOffer);
+
         const res = await fetch('/space/sfu/sessions', {
             method: 'POST',
             headers: csrfHeaders(),
-            body: JSON.stringify({}),
+            body: JSON.stringify({
+                sessionDescription: {
+                    type: initOffer.type,
+                    sdp: initOffer.sdp,
+                },
+            }),
         });
         if (!res.ok) {
             let errMsg = `SFU session error (${res.status})`;
@@ -76,43 +123,11 @@ export class CloudflareSfuAudioClient {
         this.sessionId = data.sessionId;
         this.simulated = Boolean(data.simulated);
 
-        if (!this.simulated) {
-            this.pc = new RTCPeerConnection({
-                iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }],
-                bundlePolicy: 'max-bundle',
-            });
-
-            this.audioContainer = document.createElement('div');
-            this.audioContainer.style.display = 'none';
-            document.body.appendChild(this.audioContainer);
-
-            window.addEventListener('pointerdown', this.unlockAudio, { passive: true });
-            window.addEventListener('keydown', this.unlockAudio, { passive: true });
-
-            this.pc.ontrack = (event) => {
-                const stream = event.streams?.[0] || new MediaStream([event.track]);
-                const audio = document.createElement('audio');
-                audio.autoplay = true;
-                audio.playsInline = true;
-                audio.muted = false;
-                audio.volume = 1;
-                audio.srcObject = stream;
-                this.audioContainer?.appendChild(audio);
-
-                audio.play().catch(() => {
-                    this.autoplayBlocked = true;
-                    this.onStatusChange?.({ autoplayBlocked: true });
-                });
-
-                const mid = event.transceiver?.mid;
-                if (mid) {
-                    for (const entry of this.subscribed.values()) {
-                        if (entry.mid === mid) {
-                            entry.audioEl = audio;
-                        }
-                    }
-                }
-            };
+        if (this.simulated) {
+            this.pc.close();
+            this.pc = null;
+        } else if (data.sessionDescription) {
+            await this.pc.setRemoteDescription(data.sessionDescription);
         }
 
         this.onStatusChange?.({
