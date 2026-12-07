@@ -129,7 +129,7 @@ class SpaceController extends Controller
         ]);
 
         $message = trim($validated['message']);
-        $expiresAt = now()->addSeconds(7);
+        $expiresAt = now()->addSeconds(10);
 
         SpacePresence::query()->updateOrCreate(
             ['user_id' => $request->user()->id],

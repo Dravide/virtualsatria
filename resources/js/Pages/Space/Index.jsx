@@ -1672,20 +1672,6 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             <button type="button" onClick={() => apiRef.current.teleport?.('media')} title="Ruang Media (20 Kursi)" className={`inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white cursor-pointer ${isSiswa ? 'h-9 w-9 text-base' : 'px-2.5 py-1.5 text-xs font-semibold'}`}>
                                 🎬{!isSiswa && ' Media'}
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setChatOpen((v) => !v);
-                                    setSpeakerMenuOpen(false);
-                                }}
-                                title="Kirim Chat (muncul di atas kepala)"
-                                className={`inline-flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer ${
-                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5'
-                                } ${chatOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'}`}
-                            >
-                                <span>💬</span>
-                                {!isSiswa && <span className="ml-1">Chat</span>}
-                            </button>
 
                             {isSiswa && (
                                 <button
