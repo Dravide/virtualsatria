@@ -39,9 +39,11 @@ class VirtualSpaceSeeder extends Seeder
             ['username' => 'admin'],
             [
                 'name' => 'Administrator',
+                'gender' => 'L',
                 'email' => 'admin@virtualsatria.test',
                 'password' => Hash::make('password'),
                 'role' => UserRole::Admin,
+                'is_active' => true,
                 'avatar_color' => '#09090B',
             ]
         );
@@ -50,18 +52,20 @@ class VirtualSpaceSeeder extends Seeder
             ['username' => 'guru'],
             [
                 'name' => 'Bu Sari (Guru)',
+                'gender' => 'P',
                 'email' => 'guru@virtualsatria.test',
                 'password' => Hash::make('password'),
                 'role' => UserRole::Guru,
+                'is_active' => true,
                 'avatar_color' => '#021A54',
             ]
         );
 
         $students = [
-            ['username' => 'siswa', 'email' => 'siswa@virtualsatria.test', 'name' => 'Siswa Demo', 'color' => '#FF85BB'],
-            ['username' => 'budi', 'email' => 'budi@virtualsatria.test', 'name' => 'Budi', 'color' => '#3B82F6'],
-            ['username' => 'rina', 'email' => 'rina@virtualsatria.test', 'name' => 'Rina', 'color' => '#10B981'],
-            ['username' => 'dewi', 'email' => 'dewi@virtualsatria.test', 'name' => 'Dewi', 'color' => '#8B5CF6'],
+            ['username' => 'siswa', 'gender' => 'L', 'email' => 'siswa@virtualsatria.test', 'name' => 'Siswa Demo', 'color' => '#FF85BB'],
+            ['username' => 'budi', 'gender' => 'L', 'email' => 'budi@virtualsatria.test', 'name' => 'Budi', 'color' => '#3B82F6'],
+            ['username' => 'rina', 'gender' => 'P', 'email' => 'rina@virtualsatria.test', 'name' => 'Rina', 'color' => '#10B981'],
+            ['username' => 'dewi', 'gender' => 'P', 'email' => 'dewi@virtualsatria.test', 'name' => 'Dewi', 'color' => '#8B5CF6'],
         ];
 
         foreach ($students as $student) {
@@ -69,9 +73,11 @@ class VirtualSpaceSeeder extends Seeder
                 ['username' => $student['username']],
                 [
                     'name' => $student['name'],
+                    'gender' => $student['gender'],
                     'email' => $student['email'],
                     'password' => Hash::make('password'),
                     'role' => UserRole::Siswa,
+                    'is_active' => true,
                     'avatar_color' => $student['color'],
                 ]
             );

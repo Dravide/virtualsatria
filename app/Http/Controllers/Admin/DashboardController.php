@@ -2,17 +2,20 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\Gender;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Room;
 use App\Models\SpacePresence;
 use App\Models\User;
+use App\Services\UserSpreadsheetImporter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DashboardController extends Controller
 {
@@ -39,7 +42,17 @@ class DashboardController extends Controller
         $users = User::query()
             ->orderBy('role')
             ->orderBy('name')
-            ->get(['id', 'name', 'username', 'email', 'role', 'avatar_color', 'created_at']);
+            ->get(['id', 'name', 'username', 'gender', 'email', 'role', 'is_active', 'avatar_color', 'created_at'])
+            ->map(fn (User $u): array => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'username' => $u->username,
+                'gender' => $u->gender?->value ?? 'L',
+                'email' => $u->email,
+                'role' => $u->role->value,
+                'is_active' => $u->is_active,
+                'avatar_color' => $u->avatar_color,
+            ]);
 
         return Inertia::render('Admin/Dashboard', [
             'stats' => [
@@ -58,22 +71,70 @@ class DashboardController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'username' => ['required', 'string', 'max:60', 'alpha_dash', 'unique:users,username'],
+            'gender' => ['required', Rule::enum(Gender::class)],
             'email' => ['nullable', 'email', 'max:160', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6'],
+            'password' => ['nullable', 'string', 'min:4'],
             'role' => ['required', Rule::enum(UserRole::class)],
+            'is_active' => ['sometimes', 'boolean'],
             'avatar_color' => ['nullable', 'string', 'max:20'],
         ]);
 
+        $username = strtolower(trim($validated['username']));
+        $password = filled($validated['password'] ?? null) ? $validated['password'] : $username;
+
         User::query()->create([
             'name' => $validated['name'],
-            'username' => strtolower(trim($validated['username'])),
+            'username' => $username,
+            'gender' => $validated['gender'],
             'email' => $validated['email'] ?? null,
-            'password' => Hash::make($validated['password']),
+            'password' => Hash::make($password),
             'role' => $validated['role'],
-            'avatar_color' => ($validated['avatar_color'] ?? null) ?: ($validated['role'] === 'guru' ? '#021A54' : '#FF85BB'),
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+            'avatar_color' => ($validated['avatar_color'] ?? null)
+                ?: ($validated['role'] === 'guru' ? '#021A54' : ($validated['gender'] === 'P' ? '#FF85BB' : '#3B82F6')),
         ]);
 
         return back()->with('success', 'Pengguna baru berhasil ditambahkan.');
+    }
+
+    public function importUsers(Request $request, UserSpreadsheetImporter $importer): RedirectResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:5120'],
+        ]);
+
+        $result = $importer->import($request->file('file'));
+
+        return back()->with(
+            'success',
+            "Import selesai: {$result['created']} baru, {$result['updated']} diperbarui, {$result['skipped']} dilewati (password = username)."
+        );
+    }
+
+    public function downloadTemplate(): StreamedResponse
+    {
+        return response()->streamDownload(function (): void {
+            $out = fopen('php://output', 'wb');
+            fputcsv($out, ['nama', 'username', 'jenis_kelamin', 'role', 'status']);
+            fputcsv($out, ['Ahmad Fauzi', 'ahmad_7a', 'L', 'siswa', 'aktif']);
+            fputcsv($out, ['Siti Aisyah', 'siti_7a', 'P', 'siswa', 'aktif']);
+            fputcsv($out, ['Pak Rahmat', 'pak_rahmat', 'L', 'guru', 'nonaktif']);
+            fclose($out);
+        }, 'template-import-user.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    public function toggleUserActive(Request $request, User $user): RedirectResponse
+    {
+        if ($request->user()->id === $user->id) {
+            return back()->with('error', 'Tidak dapat menonaktifkan akun sendiri.');
+        }
+
+        $user->update(['is_active' => ! $user->is_active]);
+        $statusLabel = $user->is_active ? 'diaktifkan' : 'dinonaktifkan';
+
+        return back()->with('success', "Akun {$user->name} berhasil {$statusLabel}.");
     }
 
     public function destroyUser(Request $request, User $user): RedirectResponse

@@ -30,6 +30,9 @@ Route::middleware(['auth', 'role:admin'])
     ->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
         Route::post('/users', [DashboardController::class, 'storeUser'])->name('users.store');
+        Route::post('/users/import', [DashboardController::class, 'importUsers'])->name('users.import');
+        Route::get('/users/template', [DashboardController::class, 'downloadTemplate'])->name('users.template');
+        Route::post('/users/{user}/toggle-active', [DashboardController::class, 'toggleUserActive'])->name('users.toggle-active');
         Route::delete('/users/{user}', [DashboardController::class, 'destroyUser'])->name('users.destroy');
         Route::post('/rooms/{room}/toggle-lock', [DashboardController::class, 'toggleRoomLock'])->name('rooms.toggle-lock');
     });

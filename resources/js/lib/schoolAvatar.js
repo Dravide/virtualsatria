@@ -7,6 +7,7 @@ const SHARED_GEO = {
     sole: new THREE.BoxGeometry(0.23, 0.04, 0.35),
     leg: new THREE.BoxGeometry(0.21, 0.34, 0.22),
     hips: new THREE.BoxGeometry(0.54, 0.24, 0.34),
+    skirt: new THREE.BoxGeometry(0.62, 0.34, 0.42),
     belt: new THREE.BoxGeometry(0.56, 0.06, 0.36),
     torso: new THREE.BoxGeometry(0.54, 0.54, 0.34),
     collar: new THREE.BoxGeometry(0.32, 0.07, 0.36),
@@ -17,6 +18,8 @@ const SHARED_GEO = {
     head: new THREE.BoxGeometry(0.52, 0.48, 0.48),
     hairTop: new THREE.BoxGeometry(0.56, 0.16, 0.52),
     hairBack: new THREE.BoxGeometry(0.56, 0.34, 0.14),
+    hairLongBack: new THREE.BoxGeometry(0.58, 0.58, 0.16),
+    hairSide: new THREE.BoxGeometry(0.08, 0.42, 0.24),
     hairBangs: new THREE.BoxGeometry(0.54, 0.11, 0.08),
     eyeWhite: new THREE.BoxGeometry(0.1, 0.1, 0.03),
     eyePupil: new THREE.BoxGeometry(0.06, 0.07, 0.04),
@@ -47,8 +50,9 @@ const SHARED_MAT = {
  * Creates a stylized 3D Indonesian SMP Student (Putih-Biru uniform + backpack)
  * or Teacher (Batik/Khaki + slacks + glasses) with articulated limbs.
  */
-export function createSchoolAvatar({ role = 'siswa', accentColor = '#FF85BB' }) {
+export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor = '#FF85BB' }) {
     const isTeacher = role === 'guru' || role === 'admin';
+    const isFemale = gender === 'P';
     const root = new THREE.Group();
 
     // Speaking indicator ring (depthWrite: false prevents Z-fighting/flicker when 2 users meet)
@@ -94,12 +98,12 @@ export function createSchoolAvatar({ role = 'siswa', accentColor = '#FF85BB' }) 
     const legR = makeLeg(0.14);
     bodyRoot.add(legL, legR);
 
-    // Hips / SMP Navy Shorts-Skirt or Teacher Slacks
+    // Hips / SMP Navy Shorts or Skirt (Perempuan) or Teacher Slacks/Skirt
     const hips = new THREE.Mesh(
-        SHARED_GEO.hips,
+        isFemale ? SHARED_GEO.skirt : SHARED_GEO.hips,
         isTeacher ? SHARED_MAT.guruSlacks : SHARED_MAT.smpNavy
     );
-    hips.position.y = 0.56;
+    hips.position.y = isFemale ? 0.52 : 0.56;
     hips.castShadow = true;
     bodyRoot.add(hips);
 
@@ -175,10 +179,21 @@ export function createSchoolAvatar({ role = 'siswa', accentColor = '#FF85BB' }) 
 
     const hairTop = new THREE.Mesh(SHARED_GEO.hairTop, SHARED_MAT.hairDark);
     hairTop.position.set(0, 0.22, -0.01);
-    const hairBack = new THREE.Mesh(SHARED_GEO.hairBack, SHARED_MAT.hairDark);
-    hairBack.position.set(0, 0.05, -0.22);
+    const hairBack = new THREE.Mesh(
+        isFemale ? SHARED_GEO.hairLongBack : SHARED_GEO.hairBack,
+        SHARED_MAT.hairDark
+    );
+    hairBack.position.set(0, isFemale ? -0.06 : 0.05, -0.22);
     const hairBangs = new THREE.Mesh(SHARED_GEO.hairBangs, SHARED_MAT.hairDark);
     hairBangs.position.set(0, 0.16, 0.23);
+
+    if (isFemale) {
+        const hairSideL = new THREE.Mesh(SHARED_GEO.hairSide, SHARED_MAT.hairDark);
+        hairSideL.position.set(-0.26, -0.02, -0.04);
+        const hairSideR = hairSideL.clone();
+        hairSideR.position.x = 0.26;
+        headGroup.add(hairSideL, hairSideR);
+    }
 
     const eyeWL = new THREE.Mesh(SHARED_GEO.eyeWhite, SHARED_MAT.eyeWhite);
     eyeWL.position.set(-0.12, 0.02, 0.245);

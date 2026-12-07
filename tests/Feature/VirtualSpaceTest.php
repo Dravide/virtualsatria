@@ -4,6 +4,7 @@ use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
@@ -66,13 +67,16 @@ it('allows admin to create users and toggle room door lock', function (): void {
     $this->actingAs($admin)->post('/admin/users', [
         'name' => 'Siswa Baru',
         'username' => 'siswa_baru',
+        'gender' => 'P',
         'password' => 'password',
         'role' => 'siswa',
     ])->assertRedirect();
 
     $this->assertDatabaseHas('users', [
         'username' => 'siswa_baru',
+        'gender' => 'P',
         'role' => 'siswa',
+        'is_active' => true,
     ]);
 
     $this->actingAs($admin)->post("/admin/rooms/{$kelas->id}/toggle-lock")->assertRedirect();
@@ -181,4 +185,54 @@ it('syncs participant coordinates and creates sfu session', function (): void {
 
         return str_ends_with($sdp, "\r\n");
     });
+});
+
+it('blocks inactive accounts at login and imports users from spreadsheet with password equal to username', function (): void {
+    $admin = User::factory()->admin()->create();
+
+    $csv = implode("\n", [
+        'nama,username,jenis_kelamin,role,status',
+        'Siti Aminah,siti_7a,P,siswa,aktif',
+        'Bambang,bambang_7a,L,siswa,nonaktif',
+    ]);
+
+    $file = UploadedFile::fake()->createWithContent('siswa.csv', $csv);
+
+    $this->actingAs($admin)
+        ->post('/admin/users/import', ['file' => $file])
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('users', [
+        'username' => 'siti_7a',
+        'gender' => 'P',
+        'is_active' => true,
+    ]);
+    $this->assertDatabaseHas('users', [
+        'username' => 'bambang_7a',
+        'gender' => 'L',
+        'is_active' => false,
+    ]);
+
+    $this->post('/logout');
+
+    // Active imported user logs in with password == username
+    $this->post('/login', ['username' => 'siti_7a', 'password' => 'siti_7a'])
+        ->assertRedirect(route('space.index'));
+    $this->post('/logout');
+
+    // Inactive imported user is blocked with clear message
+    $this->post('/login', ['username' => 'bambang_7a', 'password' => 'bambang_7a'])
+        ->assertSessionHasErrors('username');
+    $this->assertGuest();
+
+    // Admin activates user, then user can log in
+    $bambang = User::query()->where('username', 'bambang_7a')->firstOrFail();
+    $this->actingAs($admin)
+        ->post("/admin/users/{$bambang->id}/toggle-active")
+        ->assertRedirect();
+    expect($bambang->fresh()->is_active)->toBeTrue();
+
+    $this->post('/logout');
+    $this->post('/login', ['username' => 'bambang_7a', 'password' => 'bambang_7a'])
+        ->assertRedirect(route('space.index'));
 });

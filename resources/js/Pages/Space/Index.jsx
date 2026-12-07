@@ -556,6 +556,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         const localActor = {
             user_id: meUser.id,
             name: meUser.name,
+            gender: meUser.gender || 'L',
             role: meUser.role,
             color: meUser.avatar_color || '#FF85BB',
             x: isGuruOrAdmin ? -15 : spawnOffsetX,
@@ -574,7 +575,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             chatExpiresAt: 0,
             pendingChat: null,
             walkPhase: 0,
-            mesh: createSchoolAvatar({ role: meUser.role, accentColor: meUser.avatar_color || '#FF85BB' }),
+            mesh: createSchoolAvatar({ role: meUser.role, gender: meUser.gender || 'L', accentColor: meUser.avatar_color || '#FF85BB' }),
             lbl: createLabelWrap(true),
         };
         scene.add(localActor.mesh);
@@ -1188,7 +1189,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 if (p.user_id === meUser.id) return;
                 let rem = remoteActors.get(p.user_id);
                 if (!rem) {
-                    const mesh = createSchoolAvatar({ role: p.role, accentColor: p.color });
+                    const mesh = createSchoolAvatar({ role: p.role, gender: p.gender || 'L', accentColor: p.color });
                     scene.add(mesh);
                     rem = {
                         x: p.x,

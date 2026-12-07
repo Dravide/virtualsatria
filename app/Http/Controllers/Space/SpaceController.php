@@ -197,13 +197,14 @@ class SpaceController extends Controller
     private function serializeParticipants(): array
     {
         return SpacePresence::query()
-            ->with('user:id,name,role,avatar_color')
+            ->with('user:id,name,gender,role,avatar_color')
             ->where('last_seen_at', '>=', now()->subMinutes(5))
             ->get()
             ->filter(fn (SpacePresence $p): bool => $p->user !== null)
             ->map(fn (SpacePresence $p): array => [
                 'user_id' => $p->user_id,
                 'name' => $p->user->name,
+                'gender' => $p->user->gender?->value ?? 'L',
                 'role' => $p->user->role->value,
                 'color' => $p->user->avatar_color,
                 'room_slug' => $p->room_slug,

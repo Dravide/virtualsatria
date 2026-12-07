@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\Gender;
 use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -28,8 +29,10 @@ class UserFactory extends Factory
         return [
             'name' => fake()->name(),
             'username' => fake()->unique()->userName(),
+            'gender' => Gender::Male,
             'email' => fake()->unique()->safeEmail(),
             'role' => UserRole::Siswa,
+            'is_active' => true,
             'avatar_color' => '#FF85BB',
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),

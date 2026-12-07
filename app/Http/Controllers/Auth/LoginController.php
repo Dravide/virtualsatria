@@ -36,6 +36,16 @@ class LoginController extends Controller
             ])->onlyInput('username');
         }
 
+        if (! $request->user()->is_active) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return back()->withErrors([
+                'username' => 'Belum tersedia untuk akun Anda.',
+            ])->onlyInput('username');
+        }
+
         $request->session()->regenerate();
 
         return redirect()->route($request->user()->role->homeRoute());
