@@ -21,6 +21,7 @@ export class CloudflareSfuAudioClient {
         this.subscribed = new Map(); // key -> { mid, audioEl }
         this.audioContainer = null;
         this.autoplayBlocked = false;
+        this.desiredMicEnabled = false;
         this.queue = Promise.resolve();
 
         this.unlockAudio = this.unlockAudio.bind(this);
@@ -113,10 +114,15 @@ export class CloudflareSfuAudioClient {
             micError: null,
         });
 
+        if (this.desiredMicEnabled) {
+            this.setMicEnabled(true);
+        }
+
         return this.sessionId;
     }
 
     async setMicEnabled(enabled) {
+        this.desiredMicEnabled = enabled;
         return this.enqueue(async () => {
             if (!this.sessionId) return;
 
