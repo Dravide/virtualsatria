@@ -160,19 +160,20 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 150);
         camera.position.set(0, 16, 22);
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        const isMobileDevice = container.clientWidth < 768;
+        const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
         renderer.setSize(container.clientWidth, container.clientHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileDevice ? 1.5 : 2));
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.type = isMobileDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        scene.add(new THREE.AmbientLight(0xffffff, 0.82));
-        const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.88);
         sun.position.set(16, 28, 18);
         sun.castShadow = true;
-        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.mapSize.set(isMobileDevice ? 1024 : 2048, isMobileDevice ? 1024 : 2048);
         sun.shadow.camera.left = -30;
         sun.shadow.camera.right = 30;
         sun.shadow.camera.top = 22;
@@ -1107,7 +1108,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 rem.seatId = p.seat_id;
 
                 if (Math.hypot(p.x - rem.targetX, p.z - rem.targetZ) > 0.03 && !p.seat_id) {
-                    rem.movingUntil = now + 420;
+                    rem.movingUntil = now + 700;
                 }
                 rem.targetX = p.x;
                 rem.targetZ = p.z;
@@ -1149,9 +1150,9 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 }
             });
 
-            // Only remove remote actor if unseen for > 5 seconds (prevents blink on transient packet/poll delay)
+            // Only remove remote actor if unseen for > 10 seconds (prevents blink on transient poll delay)
             remoteActors.forEach((rem, uid) => {
-                if (now - rem.lastSeenAt > 5000) {
+                if (now - rem.lastSeenAt > 10000) {
                     scene.remove(rem.mesh);
                     rem.labelEl.remove();
                     remoteActors.delete(uid);

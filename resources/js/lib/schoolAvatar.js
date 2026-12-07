@@ -214,6 +214,13 @@ export function createSchoolAvatar({ role = 'siswa', accentColor = '#FF85BB' }) 
         armR,
     };
 
+    // Prevent Three.js frustum culling from hiding articulated avatar parts near screen edges
+    root.traverse((obj) => {
+        if (obj.isMesh) {
+            obj.frustumCulled = false;
+        }
+    });
+
     return root;
 }
 
