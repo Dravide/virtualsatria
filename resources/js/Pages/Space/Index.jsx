@@ -927,7 +927,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
                         // Only re-render React UI when discrete room/audio/hand state changes (NOT x,z movement)
                         const uiSig = data.participants
-                            .map((p) => `${p.user_id}:${p.room_slug}:${p.seat_id ?? ''}:${p.mic_on ? 1 : 0}:${p.mic_allowed ? 1 : 0}:${p.hand_raised ? 1 : 0}:${p.sfu_session_id ?? ''}:${p.sfu_track_name ?? ''}`)
+                            .map((p) => `${p.user_id}:${p.room_slug}:${p.seat_id ?? ''}:${p.mic_on ? 1 : 0}:${p.mic_allowed ? 1 : 0}:${p.hand_raised ? 1 : 0}:${p.chat_message ?? ''}:${p.sfu_session_id ?? ''}:${p.sfu_track_name ?? ''}`)
                             .join('|');
                         if (uiSig !== lastParticipantsSigRef.current) {
                             lastParticipantsSigRef.current = uiSig;
@@ -1306,11 +1306,20 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         setChatInput('');
         setChatOpen(false);
 
-        await fetch('/space/chat', {
-            method: 'POST',
-            headers: csrfHeaders(),
-            body: JSON.stringify({ message: msg }),
-        }).catch(() => {});
+        try {
+            const res = await fetch('/space/chat', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ message: msg }),
+            });
+            if (!res.ok) {
+                setNotice(`⚠️ Gagal kirim chat (${res.status})`);
+                setTimeout(() => setNotice(null), 2500);
+            }
+        } catch {
+            setNotice('⚠️ Koneksi terputus saat kirim chat');
+            setTimeout(() => setNotice(null), 2500);
+        }
     }
 
     const myRoomMeta = ROOMS_META[uiState.room] || ROOMS_META.yard;
@@ -1751,6 +1760,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                             <div className="text-[11px] text-zinc-500">
                                                 {p.role === 'guru' ? 'Pengajar' : p.mic_allowed ? 'Diizinkan' : p.seat_id ? `Kursi #${p.seat_id}` : 'Berdiri'}
                                             </div>
+                                            {p.chat_message && (
+                                                <div className="mt-0.5 text-[11px] font-medium text-zinc-800">
+                                                    💬 {p.chat_message}
+                                                </div>
+                                            )}
                                         </div>
                                         {p.role === 'siswa' && (
                                             <button
