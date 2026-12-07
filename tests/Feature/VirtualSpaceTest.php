@@ -1,0 +1,126 @@
+<?php
+
+use App\Models\Room;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    Room::query()->create([
+        'slug' => 'kelas',
+        'name' => 'Ruang Kelas',
+        'layout_type' => 'classroom_grid',
+        'capacity' => 40,
+        'door_locked' => false,
+        'is_active' => true,
+    ]);
+
+    Room::query()->create([
+        'slug' => 'media',
+        'name' => 'Ruang Media',
+        'layout_type' => 'circular_table',
+        'capacity' => 20,
+        'door_locked' => false,
+        'is_active' => true,
+    ]);
+});
+
+it('redirects admin to admin dashboard and guru or siswa directly to virtual space on login', function (): void {
+    $admin = User::factory()->admin()->create();
+    $guru = User::factory()->guru()->create();
+    $siswa = User::factory()->siswa()->create();
+
+    $this->post('/login', ['email' => $admin->email, 'password' => 'password'])
+        ->assertRedirect(route('admin.dashboard'));
+    $this->post('/logout');
+
+    $this->post('/login', ['email' => $guru->email, 'password' => 'password'])
+        ->assertRedirect(route('space.index'));
+    $this->post('/logout');
+
+    $this->post('/login', ['email' => $siswa->email, 'password' => 'password'])
+        ->assertRedirect(route('space.index'));
+});
+
+it('prevents guru and siswa from accessing admin dashboard', function (): void {
+    $guru = User::factory()->guru()->create();
+    $siswa = User::factory()->siswa()->create();
+
+    $this->actingAs($guru)->get('/admin/dashboard')->assertForbidden();
+    $this->actingAs($siswa)->get('/admin/dashboard')->assertForbidden();
+});
+
+it('allows admin to create users and toggle room door lock', function (): void {
+    $admin = User::factory()->admin()->create();
+    $kelas = Room::query()->where('slug', 'kelas')->firstOrFail();
+
+    $this->actingAs($admin)->get('/admin/dashboard')->assertOk();
+
+    $this->actingAs($admin)->post('/admin/users', [
+        'name' => 'Siswa Baru',
+        'email' => 'baru@virtualsatria.test',
+        'password' => 'password',
+        'role' => 'siswa',
+    ])->assertRedirect();
+
+    $this->assertDatabaseHas('users', [
+        'email' => 'baru@virtualsatria.test',
+        'role' => 'siswa',
+    ]);
+
+    $this->actingAs($admin)->post("/admin/rooms/{$kelas->id}/toggle-lock")->assertRedirect();
+    expect($kelas->fresh()->door_locked)->toBeTrue();
+});
+
+it('allows guru to close doors and toggle student mic, while forbidding siswa', function (): void {
+    $guru = User::factory()->guru()->create();
+    $siswa = User::factory()->siswa()->create();
+
+    $this->actingAs($siswa)->post('/space/rooms/kelas/toggle-door')->assertForbidden();
+    $this->actingAs($siswa)->post("/space/students/{$siswa->id}/toggle-mic")->assertForbidden();
+
+    $this->actingAs($guru)
+        ->post('/space/rooms/kelas/toggle-door')
+        ->assertOk()
+        ->assertJsonPath('room.door_locked', true);
+
+    $this->actingAs($guru)
+        ->post("/space/students/{$siswa->id}/toggle-mic")
+        ->assertOk()
+        ->assertJsonPath('mic_allowed', true);
+
+    $this->assertDatabaseHas('space_presences', [
+        'user_id' => $siswa->id,
+        'mic_allowed' => true,
+        'mic_on' => true,
+    ]);
+});
+
+it('syncs participant coordinates and creates sfu session', function (): void {
+    $siswa = User::factory()->siswa()->create();
+
+    $this->actingAs($siswa)
+        ->post('/space/sync', [
+            'room_slug' => 'media',
+            'x' => 15.0,
+            'z' => 3.7,
+            'rot_y' => 1.5,
+            'seat_id' => 45,
+            'mic_on' => false,
+            'hand_raised' => true,
+        ])
+        ->assertOk()
+        ->assertJsonPath('rooms.media.capacity', 20)
+        ->assertJsonPath('rooms.kelas.capacity', 40);
+
+    Http::fake([
+        'https://rtc.live.cloudflare.com/*' => Http::response(['sessionId' => 'cf-test-session-123'], 200),
+    ]);
+
+    $this->actingAs($siswa)
+        ->post('/space/sfu/sessions', [])
+        ->assertOk()
+        ->assertJsonStructure(['sessionId']);
+});

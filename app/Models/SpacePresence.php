@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class SpacePresence extends Model
+{
+    use HasFactory;
+
+    /**
+     * @var list<string>
+     */
+    protected $fillable = [
+        'user_id',
+        'room_slug',
+        'x',
+        'z',
+        'rot_y',
+        'seat_id',
+        'mic_on',
+        'mic_allowed',
+        'hand_raised',
+        'sfu_session_id',
+        'sfu_track_name',
+        'last_seen_at',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'x' => 'float',
+            'z' => 'float',
+            'rot_y' => 'float',
+            'seat_id' => 'integer',
+            'mic_on' => 'boolean',
+            'mic_allowed' => 'boolean',
+            'hand_raised' => 'boolean',
+            'last_seen_at' => 'datetime',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+}

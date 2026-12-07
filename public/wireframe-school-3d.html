@@ -1,0 +1,1681 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wireframe Virtual Space Sekolah (ZEP-style 3D) — Virtual Satria</title>
+    <style>
+        :root {
+            --navy: #021A54;
+            --pink: #FF85BB;
+            --pink-soft: #FFF5FA;
+            --pink-border: #FFCEE3;
+            --bg: #F4F4F5;
+            --card: #FFFFFF;
+            --border: #E4E4E7;
+            --muted: #71717A;
+            --text: #09090B;
+            --red: #B42318;
+            --green: #027A48;
+            --radius: 10px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Header */
+        header {
+            background: var(--card);
+            border-bottom: 1px solid var(--border);
+            padding: 10px 20px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            position: sticky;
+            top: 0;
+            z-index: 30;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
+            border: 1px solid var(--border); background: #fff; color: var(--text);
+        }
+        .badge.live { background: #FEF3F2; color: var(--red); border-color: #FECDCA; }
+        .badge.pink { background: var(--pink-soft); color: var(--navy); border-color: var(--pink-border); }
+        .badge.green { background: #ECFDF3; color: var(--green); border-color: #ABEFC6; }
+        .badge.blue { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+
+        .role-switch {
+            display: flex; align-items: center; gap: 4px;
+            background: var(--bg); padding: 4px; border-radius: 8px; border: 1px solid var(--border);
+        }
+        .role-btn {
+            border: none; background: transparent; padding: 6px 12px; border-radius: 6px;
+            font-size: 12px; font-weight: 600; cursor: pointer; color: var(--muted);
+            transition: all 0.15s ease;
+        }
+        .role-btn:hover { color: var(--text); }
+        .role-btn.active { background: #09090B; color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+        /* 3D Virtual Space Layout */
+        main#spaceView {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 320px;
+            gap: 14px;
+            padding: 14px 18px;
+            max-width: 1440px;
+            width: 100%;
+            margin: 0 auto;
+        }
+        @media (max-width: 980px) { main#spaceView { grid-template-columns: 1fr; } }
+
+        .stage-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        .stage-bar {
+            padding: 10px 14px;
+            background: #FAFAFA;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12px;
+        }
+        .viewport-wrap {
+            position: relative;
+            width: 100%;
+            height: 560px;
+            background: #CBE4F9;
+            overflow: hidden;
+            touch-action: none;
+        }
+        #threeContainer { width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+        #labelsLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+        .char-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(255, 255, 255, 0.94);
+            color: var(--navy);
+            border: 1px solid #CBD5E1;
+            border-radius: 6px;
+            padding: 2px 7px;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+            box-shadow: 0 2px 6px rgba(2,26,84,0.12);
+        }
+        .char-label.me { background: #09090B; color: #fff; border-color: #09090B; }
+
+        #minimap {
+            position: absolute;
+            right: 12px;
+            top: 12px;
+            width: 170px;
+            height: 102px;
+            background: rgba(255, 255, 255, 0.92);
+            border: 2px solid #09090B;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+            pointer-events: none;
+        }
+
+        /* Virtual Joystick for Mobile (HP) */
+        #joystickZone {
+            position: absolute;
+            left: 16px;
+            bottom: 16px;
+            width: 104px;
+            height: 104px;
+            border-radius: 50%;
+            background: rgba(9, 9, 11, 0.18);
+            border: 2px solid rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(4px);
+            touch-action: none;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 15;
+        }
+        #joystickKnob {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.95);
+            border: 2px solid #09090B;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.22);
+            pointer-events: none;
+            transform: translate(0px, 0px);
+        }
+        .mobile-hint {
+            position: absolute;
+            left: 132px;
+            bottom: 24px;
+            background: rgba(9, 9, 11, 0.65);
+            color: #fff;
+            font-size: 10.5px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            pointer-events: none;
+        }
+
+        .sfu-popover {
+            position: absolute;
+            top: 48px;
+            left: 10px;
+            width: 270px;
+            background: rgba(255, 255, 255, 0.96);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 11.5px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.14);
+            z-index: 20;
+            display: none;
+        }
+        .sfu-popover.open { display: block; }
+        .sfu-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 3px 0;
+            border-bottom: 1px dashed var(--border);
+        }
+        .sfu-row:last-child { border-bottom: none; }
+        .sfu-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+
+        /* Siswa Fullscreen Immersive Mode (No Sidebar, Icon-only Bottom Dock) */
+        body.role-siswa main#spaceView {
+            grid-template-columns: 1fr;
+            padding: 0;
+            gap: 0;
+            max-width: 100%;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        body.role-siswa .stage-card {
+            flex: 1;
+            border: none;
+            border-radius: 0;
+            position: relative;
+        }
+        body.role-siswa .stage-bar {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 12;
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(6px);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 4px 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        body.role-siswa .stage-bar .desktop-kbd,
+        body.role-siswa .stage-bar #capacityBadge {
+            display: none !important;
+        }
+        body.role-siswa .viewport-wrap {
+            flex: 1;
+            height: 100%;
+            min-height: 460px;
+        }
+        body.role-siswa aside.sidebar {
+            display: none;
+        }
+        body.role-siswa .controls-bar {
+            position: absolute;
+            bottom: 14px;
+            right: 14px;
+            left: auto;
+            z-index: 16;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 6px 8px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.14);
+            gap: 6px;
+            width: auto;
+        }
+        body.role-siswa .controls-bar .btn {
+            padding: 0;
+            width: 38px;
+            height: 38px;
+            min-height: 38px;
+            justify-content: center;
+            font-size: 16px;
+            border-radius: 10px;
+        }
+        body.role-siswa .controls-bar .btn-label {
+            display: none;
+        }
+        body.role-siswa.hp-preview .viewport-wrap {
+            height: 100%;
+            min-height: 0;
+        }
+        body.role-siswa.hp-preview .controls-bar {
+            right: 10px;
+            bottom: 12px;
+            max-width: 245px;
+            justify-content: flex-end;
+        }
+        body.role-siswa.hp-preview .controls-bar .btn {
+            width: 34px;
+            height: 34px;
+            min-height: 34px;
+            font-size: 14px;
+        }
+        @media (max-width: 768px) {
+            body.role-siswa .controls-bar {
+                right: 10px;
+                bottom: 12px;
+                max-width: 245px;
+                justify-content: flex-end;
+            }
+            body.role-siswa .controls-bar .btn {
+                width: 34px;
+                height: 34px;
+                min-height: 34px;
+                font-size: 14px;
+            }
+        }
+
+        /* Mobile & HP Preview Mode (390px Phone Frame) */
+        #appFrame {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            width: 100%;
+        }
+        body.hp-preview {
+            background: #D4D4D8;
+            padding: 16px 12px;
+            align-items: center;
+        }
+        body.hp-preview #appFrame {
+            width: 390px;
+            max-width: 100%;
+            height: 780px;
+            min-height: 0;
+            background: var(--bg);
+            border: 10px solid #18181B;
+            border-radius: 34px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+        body.hp-preview header { padding: 8px 12px; }
+        body.hp-preview main#spaceView { grid-template-columns: 1fr; padding: 8px; gap: 10px; }
+        body.hp-preview main#adminView { padding: 10px; }
+        body.hp-preview .admin-shell { grid-template-columns: 1fr; }
+        body.hp-preview .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        body.hp-preview .viewport-wrap { height: 410px; min-height: 360px; }
+        body.hp-preview #minimap { width: 120px; height: 72px; right: 8px; top: 8px; }
+        body.hp-preview #joystickZone { width: 88px; height: 88px; left: 12px; bottom: 12px; }
+        body.hp-preview #joystickKnob { width: 36px; height: 36px; }
+        body.hp-preview .mobile-hint { display: none; }
+        body.hp-preview .desktop-kbd { display: none; }
+        body.hp-preview button.btn { padding: 7px 10px; min-height: 36px; font-size: 11.5px; }
+        body.hp-preview .controls-bar { padding: 8px 10px; }
+
+        @media (max-width: 768px) {
+            header { padding: 8px 12px; }
+            main#spaceView { padding: 8px; gap: 10px; }
+            .viewport-wrap { height: 58vh; min-height: 360px; }
+            #minimap { width: 124px; height: 74px; right: 8px; top: 8px; }
+            #joystickZone { width: 92px; height: 92px; left: 12px; bottom: 12px; }
+            #joystickKnob { width: 38px; height: 38px; }
+            .mobile-hint { display: none; }
+            .desktop-kbd { display: none; }
+            button.btn { padding: 8px 11px; min-height: 38px; font-size: 12px; }
+            .controls-bar { padding: 8px 10px; }
+            .table-scroll { overflow-x: auto; }
+        }
+
+        .controls-bar {
+            padding: 10px 14px;
+            border-top: 1px solid var(--border);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: #fff;
+        }
+        .btn-group { display: flex; flex-wrap: wrap; gap: 7px; }
+        button.btn {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600;
+            border: 1px solid var(--border); background: #fff; color: var(--text);
+            cursor: pointer; transition: background 0.12s ease;
+        }
+        button.btn:hover:not(:disabled) { background: #F4F4F5; }
+        button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        button.btn.primary { background: #09090B; color: #fff; border-color: #09090B; }
+        button.btn.primary:hover:not(:disabled) { background: #27272A; }
+        button.btn.accent { background: var(--pink); color: var(--navy); border-color: var(--pink); }
+        button.btn.danger { background: #FEF3F2; color: var(--red); border-color: #FECDCA; }
+
+        .sidebar { display: flex; flex-direction: column; gap: 12px; }
+        .panel {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 13px 14px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+        }
+        .panel h3 {
+            font-size: 13px; font-weight: 700; margin-bottom: 8px;
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .audio-status-box {
+            border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.45;
+            border: 1px solid var(--border); background: #FAFAFA;
+        }
+        .audio-status-box.speaking { background: #ECFDF3; border-color: #ABEFC6; color: #027A48; }
+        .audio-status-box.locked { background: var(--pink-soft); border-color: var(--pink-border); color: var(--navy); }
+        .participant-list { display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow-y: auto; }
+        .p-item {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px;
+        }
+        .p-item.hand { border-color: var(--pink); background: var(--pink-soft); }
+        .p-meta { font-size: 11px; color: var(--muted); }
+        kbd {
+            background: #fff; border: 1px solid var(--border); border-bottom-width: 2px;
+            border-radius: 4px; padding: 1px 5px; font-size: 10.5px; font-weight: 700;
+        }
+
+        /* Admin Dashboard (shadcn/ui wireframe style) */
+        main#adminView {
+            display: none;
+            flex: 1;
+            max-width: 1280px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .admin-shell {
+            display: grid;
+            grid-template-columns: 230px 1fr;
+            gap: 20px;
+            align-items: start;
+        }
+        @media (max-width: 860px) { .admin-shell { grid-template-columns: 1fr; } }
+        .admin-nav {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .admin-nav-item {
+            display: flex; align-items: center; gap: 8px;
+            padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 500;
+            color: var(--muted); cursor: pointer; border: none; background: transparent; text-align: left;
+        }
+        .admin-nav-item.active { background: #F4F4F5; color: var(--text); font-weight: 600; }
+        .admin-content { display: flex; flex-direction: column; gap: 16px; }
+        .admin-header-row {
+            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+        }
+        @media (max-width: 900px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+        .stat-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 14px 16px;
+        }
+        .stat-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+        .stat-val { font-size: 24px; font-weight: 700; margin-top: 4px; letter-spacing: -0.02em; }
+        .stat-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+        .shadcn-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+        .shadcn-card-header {
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--border);
+            display: flex; justify-content: space-between; align-items: center; gap: 10px;
+        }
+        .shadcn-card-title { font-size: 14px; font-weight: 600; }
+        .shadcn-card-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+        table.shadcn-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        table.shadcn-table th {
+            text-align: left; padding: 10px 16px; font-size: 12px; font-weight: 500;
+            color: var(--muted); border-bottom: 1px solid var(--border); background: #FAFAFA;
+        }
+        table.shadcn-table td {
+            padding: 11px 16px; border-bottom: 1px solid var(--border);
+        }
+        table.shadcn-table tr:last-child td { border-bottom: none; }
+    </style>
+</head>
+<body>
+    <div id="appFrame">
+    <header>
+        <div class="brand">
+            <span class="badge live">● WIREFRAME VIRTUAL SPACE (ZEP-STYLE)</span>
+            <strong style="font-size: 15px;">Virtual Satria — 3D Space &amp; Admin</strong>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button class="btn" id="btnToggleHP" title="Simulasi tampilan layar HP (390px)">📱 Preview HP</button>
+            <div class="role-switch">
+                <span style="font-size: 11px; font-weight: 600; padding: 0 6px; color: var(--muted);">Login Sebagai:</span>
+                <button class="role-btn active" id="btnRoleSiswa">🎓 Siswa (Space)</button>
+                <button class="role-btn" id="btnRoleGuru">👩‍🏫 Guru (Space)</button>
+                <button class="role-btn" id="btnRoleAdmin">🛡️ Admin (shadcn)</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- VIEW 1: VIRTUAL SPACE 3D (GURU & SISWA) -->
+    <main id="spaceView">
+        <section class="stage-card">
+            <div class="stage-bar">
+                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                    <span class="badge pink" id="roomBadge">Lokasi: Halaman Sekolah</span>
+                    <span class="badge" id="seatBadge">Berdiri</span>
+                    <span class="badge blue" id="capacityBadge">Kapasitas: -</span>
+                    <button class="badge green" id="sfuPill" style="cursor:pointer;" title="Klik untuk detail simulasi Cloudflare Realtime SFU">☁️ SFU: 0↑ 0↓</button>
+                </div>
+                <div class="desktop-kbd" style="color: var(--muted); font-size: 11.5px;">
+                    Gerak: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Joystick / Tap Lantai • Duduk: <kbd>E</kbd> / Tap Kursi
+                </div>
+            </div>
+
+            <div class="sfu-popover" id="sfuPopover">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <strong>☁️ Cloudflare Realtime (SFU)</strong>
+                    <span class="badge green" style="font-size:10px; padding:1px 6px;">1 PeerConn</span>
+                </div>
+                <div id="sfuPopoverBody"></div>
+            </div>
+
+            <div class="viewport-wrap">
+                <div id="threeContainer"></div>
+                <div id="labelsLayer"></div>
+                <canvas id="minimap" width="200" height="120"></canvas>
+                <div id="joystickZone" title="Geser untuk berjalan (HP / Touch)">
+                    <div id="joystickKnob"></div>
+                </div>
+                <div class="mobile-hint">Joystick / Tap Lantai &amp; Kursi</div>
+            </div>
+
+            <div class="controls-bar">
+                <div class="btn-group">
+                    <button class="btn" id="btnMic" title="Mic ON / OFF"><span class="btn-ico">🎙️</span><span class="btn-label"> Mic: OFF</span></button>
+                    <button class="btn" id="btnHand" title="Angkat Tangan"><span class="btn-ico">✋</span><span class="btn-label"> Angkat Tangan</span></button>
+                    <button class="btn" id="btnSeat" title="Duduk / Berdiri"><span class="btn-ico">🪑</span><span class="btn-label"> Duduk / Berdiri</span></button>
+                    <button class="btn accent" id="btnStage" title="Ke Depan / Podium"><span class="btn-ico">🎤</span><span class="btn-label"> Ke Depan / Podium</span></button>
+                    <button class="btn" id="btnDoor" title="Tutup / Buka Pintu Ruangan"><span class="btn-ico">🚪</span><span class="btn-label"> Tutup Pintu</span></button>
+                </div>
+                <div class="btn-group">
+                    <button class="btn" onclick="teleport('yard')" title="Halaman Sekolah"><span class="btn-ico">🌳</span><span class="btn-label"> Halaman</span></button>
+                    <button class="btn" onclick="teleport('hall')" title="Koridor"><span class="btn-ico">🚪</span><span class="btn-label"> Koridor</span></button>
+                    <button class="btn" onclick="teleport('kelas')" title="Ruang Kelas (40 Kursi)"><span class="btn-ico">🏫</span><span class="btn-label"> Kelas (40 Kursi)</span></button>
+                    <button class="btn" onclick="teleport('media')" title="Ruang Media (20 Kursi)"><span class="btn-ico">🎬</span><span class="btn-label"> Ruang Media (20 Kursi)</span></button>
+                </div>
+            </div>
+        </section>
+
+        <aside class="sidebar">
+            <div class="panel">
+                <h3>
+                    <span>🚪 Kontrol Pintu (Guru)</span>
+                </h3>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button class="btn" id="btnDoorKelas" style="flex:1; justify-content:center;" onclick="toggleDoor('kelas')">🔓 Kelas: Terbuka</button>
+                    <button class="btn" id="btnDoorMedia" style="flex:1; justify-content:center;" onclick="toggleDoor('media')">🔓 Media: Terbuka</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h3>
+                    <span>☁️ Cloudflare Realtime (SFU)</span>
+                    <span class="badge green">CGK Edge</span>
+                </h3>
+                <div id="sfuSidebarBox" style="font-size:11.5px; line-height:1.5; color:var(--text);"></div>
+            </div>
+
+            <div class="panel">
+                <h3>
+                    <span>🔊 Audio Ruangan Aktif</span>
+                    <span class="badge green">Terisolasi per Ruang</span>
+                </h3>
+                <div class="audio-status-box locked" id="audioStatusBox">Memuat...</div>
+                <div id="hearingList" style="margin-top:8px; font-size:11.5px; color:var(--muted);"></div>
+            </div>
+
+            <div class="panel">
+                <h3><span>👥 Penghuni Ruangan Ini (<span id="pCount">0</span>)</span></h3>
+                <div class="participant-list" id="participantList"></div>
+            </div>
+
+            <div class="panel">
+                <h3><span>🗺️ Denah Virtual Space (2 Ruangan)</span></h3>
+                <ul style="padding-left:16px; font-size:11.5px; color:var(--muted); line-height:1.55;">
+                    <li><strong>Ruang Kelas (Kiri):</strong> 40 kursi siswa (5 baris × 8 kolom + lorong tengah) &amp; podium guru.</li>
+                    <li><strong>Ruang Media (Kanan):</strong> 1 meja melingkar besar untuk 20 kursi siswa + layar media &amp; podium.</li>
+                    <li><strong>Halaman &amp; Koridor:</strong> Area lobi terbuka sebelum masuk ke salah satu ruangan.</li>
+                </ul>
+            </div>
+        </aside>
+    </main>
+
+    <!-- VIEW 2: ADMIN DASHBOARD (SHADCN WIREFRAME) -->
+    <main id="adminView">
+        <div class="admin-shell">
+            <aside class="admin-nav">
+                <div style="padding:6px 10px 10px; font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em;">
+                    Admin Panel (shadcn)
+                </div>
+                <button class="admin-nav-item active">📊 Overview</button>
+                <button class="admin-nav-item">🏫 Manajemen Ruangan</button>
+                <button class="admin-nav-item">👥 Pengguna &amp; Role</button>
+                <button class="admin-nav-item">🎙️ Pengaturan Space</button>
+                <hr style="border:none; border-top:1px solid var(--border); margin:6px 0;" />
+                <button class="btn primary" style="width:100%; justify-content:center;" onclick="switchRole('guru')">
+                    🚀 Masuk Virtual Space
+                </button>
+            </aside>
+
+            <div class="admin-content">
+                <div class="admin-header-row">
+                    <div>
+                        <h1 style="font-size:20px; font-weight:700; letter-spacing:-0.02em;">Dashboard Admin</h1>
+                        <p style="font-size:13px; color:var(--muted);">Kelola ruangan virtual, kapasitas kursi, dan akun guru/siswa.</p>
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn">+ Tambah User</button>
+                        <button class="btn primary">+ Buat Ruangan</button>
+                    </div>
+                </div>
+
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">Total Ruangan Virtual</div>
+                        <div class="stat-val">2</div>
+                        <div class="stat-sub">Kelas &amp; Ruang Media</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Total Kapasitas Kursi</div>
+                        <div class="stat-val">60</div>
+                        <div class="stat-sub">40 Kelas + 20 Media</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Guru Terdaftar</div>
+                        <div class="stat-val">2</div>
+                        <div class="stat-sub">Auto-redirect ke Space</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Siswa Terdaftar</div>
+                        <div class="stat-val">48</div>
+                        <div class="stat-sub">Auto-redirect ke Space</div>
+                    </div>
+                </div>
+
+                <div class="shadcn-card">
+                    <div class="shadcn-card-header">
+                        <div>
+                            <div class="shadcn-card-title">Daftar Ruangan Virtual</div>
+                            <div class="shadcn-card-desc">Konfigurasi ruang 3D Three.js yang aktif saat ini.</div>
+                        </div>
+                        <span class="badge green">Online</span>
+                    </div>
+                    <table class="shadcn-table">
+                        <thead>
+                            <tr>
+                                <th>Nama Ruangan</th>
+                                <th>Tipe Layout</th>
+                                <th>Kapasitas Kursi</th>
+                                <th>Penghuni Aktif</th>
+                                <th>Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Ruang Kelas</strong></td>
+                                <td>Grid Klasikal (5×8)</td>
+                                <td>40 Siswa</td>
+                                <td id="adminCountKelas">5 orang</td>
+                                <td><button class="btn" onclick="switchRole('guru'); teleport('kelas');">Pantau 3D</button></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Ruang Media</strong></td>
+                                <td>Meja Melingkar</td>
+                                <td>20 Siswa</td>
+                                <td id="adminCountMedia">4 orang</td>
+                                <td><button class="btn" onclick="switchRole('guru'); teleport('media');">Pantau 3D</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="shadcn-card">
+                    <div class="shadcn-card-header">
+                        <div>
+                            <div class="shadcn-card-title">Pengguna &amp; Akses Login</div>
+                            <div class="shadcn-card-desc">Admin masuk ke dashboard ini; Guru &amp; Siswa langsung masuk ke laman virtual 3D.</div>
+                        </div>
+                    </div>
+                    <table class="shadcn-table">
+                        <thead>
+                            <tr>
+                                <th>Nama</th>
+                                <th>Role</th>
+                                <th>Tujuan Setelah Login</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Administrator</strong></td>
+                                <td><span class="badge">admin</span></td>
+                                <td><code>/admin/dashboard</code> (shadcn/ui)</td>
+                                <td><span class="badge green">Aktif</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Bu Sari</strong></td>
+                                <td><span class="badge pink">guru</span></td>
+                                <td><code>/space</code> (Three.js Virtual Space)</td>
+                                <td><span class="badge green">Di Ruang Kelas</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Budi, Rina, Andi, Dewi</strong></td>
+                                <td><span class="badge blue">siswa</span></td>
+                                <td><code>/space</code> (Three.js Virtual Space)</td>
+                                <td><span class="badge green">Online</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    </div>
+    <script type="module">
+        import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.js';
+
+        const container = document.getElementById('threeContainer');
+        const labelsLayer = document.getElementById('labelsLayer');
+        const minimap = document.getElementById('minimap');
+        const mCtx = minimap.getContext('2d');
+
+        // World Bounds:
+        // Total World: X [-27, +27] (width 54), Z [-15, +16] (depth 31)
+        // Ruang Kelas (Left):   X [-26, -4], Z [-14, 6]  (40 seats: 5 rows x 8 cols, door at X=-4, Z [-1.5, 2.0])
+        // Koridor (Center):     X [-4, 4],   Z [-14, 7.5] (front entrance at Z=6, X [-3, 3])
+        // Ruang Media (Right):  X [4, 26],   Z [-14, 6]  (20 seats around circular table, door at X=4, Z [-1.5, 2.0])
+        // Halaman (Front):      X [-26, 26], Z [6, 15]
+        const ROOMS = {
+            'kelas': { name: 'Ruang Kelas (40 Kursi)', minX: -26, maxX: -4, minZ: -14, maxZ: 6, capacity: 40, stage: { minX: -20, maxX: -10, minZ: -13.2, maxZ: -9.8 } },
+            'media': { name: 'Ruang Media (20 Kursi)', minX: 4, maxX: 26, minZ: -14, maxZ: 6, capacity: 20, stage: { minX: 10, maxX: 20, minZ: -13.2, maxZ: -10.2 } },
+            'hall':  { name: 'Koridor Sekolah', minX: -4, maxX: 4, minZ: -14, maxZ: 7.5, capacity: 0 },
+            'yard':  { name: 'Halaman Sekolah', minX: -26, maxX: 26, minZ: 6, maxZ: 15, capacity: 0 },
+        };
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#CBE4F9');
+
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 150);
+        camera.position.set(0, 16, 22);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.82));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+        sun.position.set(16, 28, 18);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.camera.left = -30;
+        sun.shadow.camera.right = 30;
+        sun.shadow.camera.top = 22;
+        sun.shadow.camera.bottom = -22;
+        scene.add(sun);
+
+        // Grass Courtyard
+        const grass = new THREE.Mesh(
+            new THREE.PlaneGeometry(60, 36),
+            new THREE.MeshStandardMaterial({ color: '#BBF7D0', roughness: 0.95 })
+        );
+        grass.rotation.x = -Math.PI / 2;
+        grass.position.set(0, -0.02, 0.5);
+        grass.receiveShadow = true;
+        scene.add(grass);
+
+        // Indoor Building Floor (X [-26, 26], Z [-14, 6])
+        const indoorFloor = new THREE.Mesh(
+            new THREE.PlaneGeometry(52, 20),
+            new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.85 })
+        );
+        indoorFloor.rotation.x = -Math.PI / 2;
+        indoorFloor.position.set(0, 0, -4);
+        indoorFloor.receiveShadow = true;
+        scene.add(indoorFloor);
+
+        // Hallway Floor
+        const hallFloor = new THREE.Mesh(
+            new THREE.PlaneGeometry(8, 21.5),
+            new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.85 })
+        );
+        hallFloor.rotation.x = -Math.PI / 2;
+        hallFloor.position.set(0, 0.01, -3.25);
+        hallFloor.receiveShadow = true;
+        scene.add(hallFloor);
+
+        // Courtyard Path
+        const pathMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(6, 9),
+            new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.9 })
+        );
+        pathMesh.rotation.x = -Math.PI / 2;
+        pathMesh.position.set(0, 0.01, 10.5);
+        pathMesh.receiveShadow = true;
+        scene.add(pathMesh);
+
+        // Walls + Colliders
+        const wallColliders = [];
+        const wallMat = new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.7 });
+        function addWall(x, z, w, d, h = 2.5, color = null) {
+            const mat = color ? new THREE.MeshStandardMaterial({ color }) : wallMat;
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.position.set(x, h / 2, z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+            wallColliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+        }
+
+        // Outer North, West, East Walls
+        addWall(0, -14.2, 52.4, 0.4);
+        addWall(-26.2, -4, 0.4, 20.4);
+        addWall(26.2, -4, 0.4, 20.4);
+        // South Walls (front entrance gap X [-3, 3])
+        addWall(-14.5, 6.2, 23.4, 0.4);
+        addWall(14.5, 6.2, 23.4, 0.4);
+        // Divider Kelas <-> Hallway (X = -4, door gap Z [-1.5, 2.0])
+        addWall(-4, -7.75, 0.35, 12.5);
+        addWall(-4, 4.1, 0.35, 4.2);
+        // Divider Ruang Media <-> Hallway (X = 4, door gap Z [-1.5, 2.0])
+        addWall(4, -7.75, 0.35, 12.5);
+        addWall(4, 4.1, 0.35, 4.2);
+
+        // 3D Doors (can be closed/locked by Guru)
+        const doors = {
+            kelas: { locked: false, x: -4, z: 0.25, w: 0.35, d: 3.5, pivotX: -4, pivotZ: -1.5, group: null },
+            media: { locked: false, x: 4,  z: 0.25, w: 0.35, d: 3.5, pivotX: 4,  pivotZ: -1.5, group: null },
+        };
+        function createDoorMesh(key, d) {
+            const pivot = new THREE.Group();
+            pivot.position.set(d.pivotX, 0, d.pivotZ);
+            const panel = new THREE.Mesh(
+                new THREE.BoxGeometry(0.28, 2.4, d.d),
+                new THREE.MeshStandardMaterial({ color: '#16A34A', roughness: 0.5 })
+            );
+            panel.position.set(0, 1.2, d.d / 2);
+            panel.castShadow = true;
+            panel.receiveShadow = true;
+            pivot.add(panel);
+            // Open by default (swung 85 deg into hallway/room side)
+            pivot.rotation.y = key === 'kelas' ? Math.PI * 0.48 : -Math.PI * 0.48;
+            scene.add(pivot);
+            d.group = pivot;
+            d.panel = panel;
+        }
+        createDoorMesh('kelas', doors.kelas);
+        createDoorMesh('media', doors.media);
+
+        const seats = [];
+        let nextSeatId = 1;
+
+        // ============================================================
+        // 1. RUANG KELAS (KIRI): 40 KURSI SISWA (5 Baris x 8 Kolom)
+        // ============================================================
+        function buildKelasRoom() {
+            const cx = -15;
+            // Stage Carpet
+            const carpet = new THREE.Mesh(
+                new THREE.PlaneGeometry(11, 3.4),
+                new THREE.MeshStandardMaterial({ color: '#FFE4F0', roughness: 0.85 })
+            );
+            carpet.rotation.x = -Math.PI / 2;
+            carpet.position.set(cx, 0.02, -11.5);
+            carpet.receiveShadow = true;
+            scene.add(carpet);
+
+            // Whiteboard
+            const board = new THREE.Mesh(
+                new THREE.BoxGeometry(7.2, 1.6, 0.14),
+                new THREE.MeshStandardMaterial({ color: '#021A54', roughness: 0.4 })
+            );
+            board.position.set(cx, 1.45, -13.9);
+            scene.add(board);
+
+            // Teacher Desk
+            const tDesk = new THREE.Mesh(
+                new THREE.BoxGeometry(2.2, 0.72, 0.9),
+                new THREE.MeshStandardMaterial({ color: '#94A3B8' })
+            );
+            tDesk.position.set(cx + 5.2, 0.36, -11.8);
+            tDesk.castShadow = true;
+            scene.add(tDesk);
+
+            // 40 Student Desks & Chairs (5 rows x 8 cols with center aisle)
+            const colXs = [-22.5, -20.5, -18.5, -16.5, -13.5, -11.5, -9.5, -7.5];
+            const rowZs = [-7.0, -4.5, -2.0, 0.5, 3.0];
+
+            rowZs.forEach((sz) => {
+                colXs.forEach((sx) => {
+                    const desk = new THREE.Mesh(
+                        new THREE.BoxGeometry(1.3, 0.62, 0.65),
+                        new THREE.MeshStandardMaterial({ color: '#CBD5E1' })
+                    );
+                    desk.position.set(sx, 0.31, sz - 0.62);
+                    desk.castShadow = true;
+                    scene.add(desk);
+
+                    const chair = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.78, 0.38, 0.78),
+                        new THREE.MeshStandardMaterial({ color: '#FFCEE3' })
+                    );
+                    chair.position.set(sx, 0.19, sz);
+                    chair.castShadow = true;
+                    chair.userData = { seatId: nextSeatId };
+                    scene.add(chair);
+
+                    seats.push({
+                        id: nextSeatId++,
+                        room: 'kelas',
+                        x: sx,
+                        z: sz,
+                        rotY: Math.PI,
+                        occupiedBy: null,
+                        mesh: chair
+                    });
+                });
+            });
+        }
+
+        // ============================================================
+        // 2. RUANG MEDIA (KANAN): MEJA MELINGKAR UNTUK 20 SISWA
+        // ============================================================
+        function buildMediaRoom() {
+            const cx = 15;
+            const tableZ = -2.5;
+
+            // Presenter Carpet
+            const carpet = new THREE.Mesh(
+                new THREE.PlaneGeometry(10, 3.0),
+                new THREE.MeshStandardMaterial({ color: '#DBEAFE', roughness: 0.85 })
+            );
+            carpet.rotation.x = -Math.PI / 2;
+            carpet.position.set(cx, 0.02, -11.7);
+            carpet.receiveShadow = true;
+            scene.add(carpet);
+
+            // Big Media Screen / Projector Wall
+            const screen = new THREE.Mesh(
+                new THREE.BoxGeometry(8.5, 2.0, 0.16),
+                new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.3 })
+            );
+            screen.position.set(cx, 1.55, -13.9);
+            scene.add(screen);
+
+            // Large Circular Ring Table (outer radius 5.3, inner hole look via ring top)
+            const outerTable = new THREE.Mesh(
+                new THREE.CylinderGeometry(5.3, 5.3, 0.68, 40),
+                new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.6 })
+            );
+            outerTable.position.set(cx, 0.34, tableZ);
+            outerTable.castShadow = true;
+            outerTable.receiveShadow = true;
+            scene.add(outerTable);
+
+            // Center Media Hub Accent on the Circular Table
+            const innerHub = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.4, 2.4, 0.72, 32),
+                new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.4 })
+            );
+            innerHub.position.set(cx, 0.36, tableZ);
+            scene.add(innerHub);
+
+            const hubGlow = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.6, 0.6, 0.9, 20),
+                new THREE.MeshStandardMaterial({ color: '#3B82F6', emissive: '#1D4ED8', emissiveIntensity: 0.4 })
+            );
+            hubGlow.position.set(cx, 0.45, tableZ);
+            scene.add(hubGlow);
+
+            // Collider for the circular table so players walk around it
+            wallColliders.push({ minX: cx - 5.1, maxX: cx + 5.1, minZ: tableZ - 5.1, maxZ: tableZ + 5.1 });
+
+            // 20 Chairs evenly spaced around the circular table
+            const chairRadius = 6.2;
+            for (let i = 0; i < 20; i++) {
+                const angle = (i / 20) * Math.PI * 2;
+                const sx = cx + Math.cos(angle) * chairRadius;
+                const sz = tableZ + Math.sin(angle) * chairRadius;
+                // Face inward toward the center of the circular table
+                const rotY = Math.atan2(cx - sx, tableZ - sz);
+
+                const chair = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.8, 0.38, 0.8),
+                    new THREE.MeshStandardMaterial({ color: '#93C5FD' })
+                );
+                chair.position.set(sx, 0.19, sz);
+                chair.rotation.y = rotY;
+                chair.castShadow = true;
+                chair.userData = { seatId: nextSeatId };
+                scene.add(chair);
+
+                seats.push({
+                    id: nextSeatId++,
+                    room: 'media',
+                    x: sx,
+                    z: sz,
+                    rotY,
+                    occupiedBy: null,
+                    mesh: chair
+                });
+            }
+        }
+
+        buildKelasRoom();
+        buildMediaRoom();
+
+        // Courtyard Trees
+        function addTree(x, z) {
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.32, 1.2, 6), new THREE.MeshStandardMaterial({ color: '#92400E' }));
+            trunk.position.set(x, 0.6, z);
+            trunk.castShadow = true;
+            const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.4, 7), new THREE.MeshStandardMaterial({ color: '#16A34A' }));
+            leaves.position.set(x, 2.2, z);
+            leaves.castShadow = true;
+            scene.add(trunk, leaves);
+        }
+        addTree(-18, 10.5);
+        addTree(-9, 12.0);
+        addTree(9, 12.0);
+        addTree(18, 10.5);
+
+        // 3D Avatar Builder
+        function createAvatar(bodyColor, bellyColor) {
+            const g = new THREE.Group();
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.65, 0.8, 28),
+                new THREE.MeshBasicMaterial({ color: '#12B76A', side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.04;
+            ring.visible = false;
+            g.add(ring);
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.5 });
+            const bellyMat = new THREE.MeshStandardMaterial({ color: bellyColor, roughness: 0.6 });
+            const eyeMat = new THREE.MeshStandardMaterial({ color: '#09090B' });
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.85, 0.65), bodyMat);
+            body.position.y = 0.75;
+            body.castShadow = true;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.55, 0.78), bodyMat);
+            head.position.set(0, 1.35, 0.12);
+            head.castShadow = true;
+            const belly = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.1), bellyMat);
+            belly.position.set(0, 0.72, 0.34);
+            const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), eyeMat);
+            eyeL.position.set(-0.18, 1.42, 0.51);
+            const eyeR = eyeL.clone();
+            eyeR.position.x = 0.18;
+            const footL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.34), bodyMat);
+            footL.position.set(-0.2, 0.16, 0.05);
+            const footR = footL.clone();
+            footR.position.x = 0.2;
+
+            g.add(body, head, belly, eyeL, eyeR, footL, footR);
+            g.userData = { ring, footL, footR };
+            scene.add(g);
+            return g;
+        }
+
+        // Actors
+        const actors = [
+            { id: 'siswa-me', name: 'Kamu (Siswa)', role: 'siswa', x: 0, z: 10.5, rotY: Math.PI, color: '#FF85BB', belly: '#FFF5FA', micOn: false, micAllowed: false, handRaised: false, sittingSeatId: null, walkPhase: 0 },
+            { id: 'guru-me', name: 'Bu Sari (Guru)', role: 'guru', x: -15, z: -11.5, rotY: 0, color: '#021A54', belly: '#FF85BB', micOn: true, micAllowed: true, handRaised: false, sittingSeatId: null, walkPhase: 0 },
+            // Sample students in Ruang Kelas (seat IDs 1..40)
+            { id: 's-1', name: 'Budi', role: 'siswa', x: 0, z: 0, rotY: Math.PI, color: '#3B82F6', belly: '#DBEAFE', micOn: false, micAllowed: false, handRaised: false, sittingSeatId: 1, walkPhase: 0 },
+            { id: 's-2', name: 'Rina', role: 'siswa', x: 0, z: 0, rotY: Math.PI, color: '#10B981', belly: '#D1FAE5', micOn: false, micAllowed: false, handRaised: true, sittingSeatId: 3, walkPhase: 0 },
+            { id: 's-3', name: 'Fajar', role: 'siswa', x: 0, z: 0, rotY: Math.PI, color: '#F59E0B', belly: '#FEF3C7', micOn: false, micAllowed: false, handRaised: false, sittingSeatId: 12, walkPhase: 0 },
+            // Sample students in Ruang Media (seat IDs 41..60)
+            { id: 's-4', name: 'Dewi', role: 'siswa', x: 0, z: 0, rotY: 0, color: '#8B5CF6', belly: '#EDE9FE', micOn: true, micAllowed: true, handRaised: false, sittingSeatId: 42, walkPhase: 0 },
+            { id: 's-5', name: 'Andi', role: 'siswa', x: 0, z: 0, rotY: 0, color: '#EC4899', belly: '#FCE7F3', micOn: false, micAllowed: false, handRaised: false, sittingSeatId: 46, walkPhase: 0 },
+            { id: 's-6', name: 'Tari', role: 'siswa', x: 0, z: 0, rotY: 0, color: '#06B6D4', belly: '#CFFAFE', micOn: false, micAllowed: false, handRaised: true, sittingSeatId: 51, walkPhase: 0 },
+        ];
+
+        actors.forEach(a => {
+            if (a.sittingSeatId) {
+                const s = seats.find(seat => seat.id === a.sittingSeatId);
+                if (s) {
+                    s.occupiedBy = a.id;
+                    a.x = s.x;
+                    a.z = s.z;
+                    a.rotY = s.rotY;
+                }
+            }
+            a.mesh = createAvatar(a.color, a.belly);
+            a.mesh.position.set(a.x, 0, a.z);
+            a.mesh.rotation.y = a.rotY;
+            a.targetX = null;
+            a.targetZ = null;
+
+            const lbl = document.createElement('div');
+            lbl.className = 'char-label';
+            labelsLayer.appendChild(lbl);
+            a.labelEl = lbl;
+        });
+
+        let currentRole = 'siswa'; // 'siswa' | 'guru' | 'admin'
+        let controlledId = 'siswa-me';
+        const SFU_SESSIONS = {
+            'siswa-me': 'cf-sfu-9f2a1c',
+            'guru-me': 'cf-sfu-4b7e0d',
+        };
+        const keys = {};
+        const getMe = () => actors.find(a => a.id === controlledId);
+
+        function getRoomOf(a) {
+            if (a.x < -4 && a.z <= 6) return 'kelas';
+            if (a.x > 4 && a.z <= 6) return 'media';
+            if (a.x >= -4 && a.x <= 4 && a.z <= 7.5) return 'hall';
+            return 'yard';
+        }
+
+        function isInStage(a) {
+            const rm = getRoomOf(a);
+            if (rm !== 'kelas' && rm !== 'media') return false;
+            const st = ROOMS[rm].stage;
+            return a.x >= st.minX && a.x <= st.maxX && a.z >= st.minZ && a.z <= st.maxZ;
+        }
+
+        function canSpeak(a) {
+            const rm = getRoomOf(a);
+            if (a.role === 'guru') return true;
+            if (rm === 'hall' || rm === 'yard') return true;
+            return isInStage(a) || a.micAllowed;
+        }
+
+        function collidesWall(nx, nz) {
+            const pad = 0.45;
+            if (nx < -25.6 || nx > 25.6 || nz < -13.6 || nz > 14.6) return true;
+            const hitWall = wallColliders.some(w => nx + pad > w.minX && nx - pad < w.maxX && nz + pad > w.minZ && nz - pad < w.maxZ);
+            if (hitWall) return true;
+            for (const key of ['kelas', 'media']) {
+                const d = doors[key];
+                if (d.locked) {
+                    if (nx + pad > d.x - d.w / 2 && nx - pad < d.x + d.w / 2 && nz + pad > d.z - d.d / 2 && nz - pad < d.z + d.d / 2) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function standUp(a) {
+            if (a.sittingSeatId) {
+                const s = seats.find(seat => seat.id === a.sittingSeatId);
+                if (s && s.occupiedBy === a.id) s.occupiedBy = null;
+                a.sittingSeatId = null;
+            }
+        }
+
+        function sitAtSeat(a, seat) {
+            if (seat.occupiedBy && seat.occupiedBy !== a.id) return;
+            standUp(a);
+            seat.occupiedBy = a.id;
+            a.sittingSeatId = seat.id;
+            a.x = seat.x;
+            a.z = seat.z;
+            a.rotY = seat.rotY;
+            a.targetX = null;
+            a.targetZ = null;
+            if (a.role === 'siswa' && !a.micAllowed) a.micOn = false;
+            updateUI();
+        }
+
+        function toggleSitNearest() {
+            if (currentRole === 'admin') return;
+            const me = getMe();
+            if (me.role === 'guru') return;
+            if (me.sittingSeatId) {
+                const myRoom = getRoomOf(me);
+                standUp(me);
+                if (myRoom === 'media') {
+                    const angle = Math.atan2(me.z - (-2.5), me.x - 15);
+                    me.x = 15 + Math.cos(angle) * 7.2;
+                    me.z = -2.5 + Math.sin(angle) * 7.2;
+                } else {
+                    me.z += 0.9;
+                }
+                updateUI();
+                return;
+            }
+            const myRoom = getRoomOf(me);
+            let nearest = null, best = Infinity;
+            seats.forEach(s => {
+                if (!s.occupiedBy && (myRoom === s.room || Math.hypot(me.x - s.x, me.z - s.z) < 6)) {
+                    const d = Math.hypot(me.x - s.x, me.z - s.z);
+                    if (d < best) { best = d; nearest = s; }
+                }
+            });
+            if (nearest) {
+                me.targetX = nearest.x;
+                me.targetZ = nearest.z;
+                me.pendingSeatId = nearest.id;
+            }
+        }
+
+        window.toggleDoor = (roomKey) => {
+            const me = getMe();
+            if (me.role !== 'guru') return;
+            const d = doors[roomKey];
+            if (!d) return;
+            d.locked = !d.locked;
+            d.group.rotation.y = d.locked ? 0 : (roomKey === 'kelas' ? Math.PI * 0.48 : -Math.PI * 0.48);
+            d.panel.material.color.set(d.locked ? '#B42318' : '#16A34A');
+            updateUI();
+        };
+
+        window.teleport = (dest) => {
+            const me = getMe();
+            if (me.role === 'siswa' && doors[dest] && doors[dest].locked) {
+                const box = document.getElementById('roomBadge');
+                box.textContent = `🔒 Pintu ${ROOMS[dest].name} ditutup Guru`;
+                setTimeout(updateUI, 1600);
+                return;
+            }
+            standUp(me);
+            me.pendingSeatId = null;
+            me.targetX = null;
+            me.targetZ = null;
+            if (dest === 'yard')  { me.x = 0;   me.z = 10.5; }
+            if (dest === 'hall')  { me.x = 0;   me.z = 0; }
+            if (dest === 'kelas') { me.x = -15; me.z = 4.5; }
+            if (dest === 'media') { me.x = 15;  me.z = 4.8; }
+            updateUI();
+        };
+
+        window.toggleAllow = (id) => {
+            const a = actors.find(x => x.id === id);
+            if (!a) return;
+            a.micAllowed = !a.micAllowed;
+            a.handRaised = false;
+            a.micOn = a.micAllowed;
+            updateUI();
+        };
+
+        window.switchRole = (role) => {
+            currentRole = role;
+            document.body.classList.toggle('role-siswa', role === 'siswa');
+            document.getElementById('btnRoleSiswa').classList.toggle('active', role === 'siswa');
+            document.getElementById('btnRoleGuru').classList.toggle('active', role === 'guru');
+            document.getElementById('btnRoleAdmin').classList.toggle('active', role === 'admin');
+
+            const isAdmin = role === 'admin';
+            document.getElementById('spaceView').style.display = isAdmin ? 'none' : (role === 'siswa' ? 'flex' : 'grid');
+            document.getElementById('adminView').style.display = isAdmin ? 'block' : 'none';
+
+            if (!isAdmin) {
+                controlledId = role === 'guru' ? 'guru-me' : 'siswa-me';
+                requestAnimationFrame(onResize);
+                updateUI();
+            } else {
+                const kCount = actors.filter(a => getRoomOf(a) === 'kelas').length;
+                const mCount = actors.filter(a => getRoomOf(a) === 'media').length;
+                document.getElementById('adminCountKelas').textContent = `${kCount} orang`;
+                document.getElementById('adminCountMedia').textContent = `${mCount} orang`;
+            }
+        };
+
+        document.getElementById('btnRoleSiswa').onclick = () => switchRole('siswa');
+        document.getElementById('btnRoleGuru').onclick = () => switchRole('guru');
+        document.getElementById('btnRoleAdmin').onclick = () => switchRole('admin');
+
+        const btnToggleHP = document.getElementById('btnToggleHP');
+        btnToggleHP.onclick = () => {
+            const isHP = document.body.classList.toggle('hp-preview');
+            btnToggleHP.textContent = isHP ? '🖥️ Mode Desktop' : '📱 Preview HP';
+            btnToggleHP.className = isHP ? 'btn primary' : 'btn';
+            requestAnimationFrame(onResize);
+        };
+
+        // Virtual Joystick State (Touch & Mouse drag for HP & Desktop)
+        const joystickZone = document.getElementById('joystickZone');
+        const joystickKnob = document.getElementById('joystickKnob');
+        let joyActive = false;
+        let joyDx = 0;
+        let joyDz = 0;
+        const joyMaxR = 32;
+
+        function updateJoystick(clientX, clientY) {
+            const rect = joystickZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            let dx = clientX - cx;
+            let dy = clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > joyMaxR) {
+                dx = (dx / dist) * joyMaxR;
+                dy = (dy / dist) * joyMaxR;
+            }
+            joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joyDx = Math.abs(dx) < 5 ? 0 : dx / joyMaxR;
+            joyDz = Math.abs(dy) < 5 ? 0 : dy / joyMaxR;
+        }
+
+        function resetJoystick() {
+            joyActive = false;
+            joyDx = 0;
+            joyDz = 0;
+            joystickKnob.style.transform = 'translate(0px, 0px)';
+        }
+
+        joystickZone.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            joyActive = true;
+            joystickZone.setPointerCapture(e.pointerId);
+            updateJoystick(e.clientX, e.clientY);
+        });
+        joystickZone.addEventListener('pointermove', (e) => {
+            if (!joyActive) return;
+            e.stopPropagation();
+            updateJoystick(e.clientX, e.clientY);
+        });
+        joystickZone.addEventListener('pointerup', (e) => {
+            e.stopPropagation();
+            resetJoystick();
+        });
+        joystickZone.addEventListener('pointercancel', resetJoystick);
+
+        // Raycaster click / tap
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        renderer.domElement.addEventListener('click', (e) => {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+
+            const me = getMe();
+            const chairHits = raycaster.intersectObjects(seats.map(s => s.mesh));
+            if (chairHits.length > 0 && me.role === 'siswa') {
+                const sid = chairHits[0].object.userData.seatId;
+                const seat = seats.find(s => s.id === sid);
+                if (seat && !seat.occupiedBy) {
+                    standUp(me);
+                    me.targetX = seat.x;
+                    me.targetZ = seat.z;
+                    me.pendingSeatId = seat.id;
+                    return;
+                }
+            }
+
+            const floorHits = raycaster.intersectObjects([indoorFloor, hallFloor, grass]);
+            if (floorHits.length > 0) {
+                const pt = floorHits[0].point;
+                standUp(me);
+                me.pendingSeatId = null;
+                me.targetX = Math.max(-25.5, Math.min(25.5, pt.x));
+                me.targetZ = Math.max(-13.5, Math.min(14.5, pt.z));
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (currentRole === 'admin') return;
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+            const k = e.key.toLowerCase();
+            keys[k] = true;
+            if (k === 'e') toggleSitNearest();
+        });
+        window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+        document.getElementById('btnMic').onclick = () => {
+            const me = getMe();
+            if (!canSpeak(me)) return;
+            me.micOn = !me.micOn;
+            updateUI();
+        };
+        document.getElementById('btnHand').onclick = () => {
+            const me = getMe();
+            if (me.role !== 'siswa') return;
+            me.handRaised = !me.handRaised;
+            updateUI();
+        };
+        document.getElementById('btnSeat').onclick = toggleSitNearest;
+        document.getElementById('btnStage').onclick = () => {
+            const me = getMe();
+            const rm = getRoomOf(me);
+            standUp(me);
+            me.pendingSeatId = null;
+            if (rm === 'media') { me.targetX = 15; me.targetZ = -11.5; }
+            else { me.targetX = -15; me.targetZ = -11.5; }
+        };
+        document.getElementById('btnDoor').onclick = () => {
+            const me = getMe();
+            if (me.role !== 'guru') return;
+            const rm = getRoomOf(me);
+            const targetRoom = (rm === 'media' || me.x > 0) ? 'media' : 'kelas';
+            toggleDoor(targetRoom);
+        };
+
+        const sfuPill = document.getElementById('sfuPill');
+        const sfuPopover = document.getElementById('sfuPopover');
+        sfuPill.onclick = (e) => {
+            e.stopPropagation();
+            sfuPopover.classList.toggle('open');
+        };
+        document.addEventListener('click', (e) => {
+            if (!sfuPopover.contains(e.target) && e.target !== sfuPill) {
+                sfuPopover.classList.remove('open');
+            }
+        });
+
+        function updateUI() {
+            const me = getMe();
+            const myRoom = getRoomOf(me);
+            const inStg = isInStage(me);
+            const spk = canSpeak(me);
+
+            document.getElementById('roomBadge').textContent = `Lokasi: ${ROOMS[myRoom].name}`;
+            document.getElementById('seatBadge').textContent = me.sittingSeatId ? `Duduk #${me.sittingSeatId}` : 'Berdiri / Berjalan';
+
+            const capBadge = document.getElementById('capacityBadge');
+            if (myRoom === 'kelas' || myRoom === 'media') {
+                const roomSeats = seats.filter(s => s.room === myRoom);
+                const filled = roomSeats.filter(s => s.occupiedBy !== null).length;
+                capBadge.style.display = 'inline-flex';
+                capBadge.textContent = `Kursi: ${filled} / ${ROOMS[myRoom].capacity} terisi`;
+            } else {
+                capBadge.style.display = 'none';
+            }
+
+            document.getElementById('btnHand').style.display = me.role === 'siswa' ? 'inline-flex' : 'none';
+            document.getElementById('btnSeat').style.display = me.role === 'siswa' ? 'inline-flex' : 'none';
+            document.getElementById('btnDoor').style.display = me.role === 'guru' ? 'inline-flex' : 'none';
+
+            if (me.role === 'guru') {
+                const targetRm = (myRoom === 'media' || me.x > 0) ? 'media' : 'kelas';
+                const isLocked = doors[targetRm].locked;
+                const btnDoor = document.getElementById('btnDoor');
+                btnDoor.innerHTML = `<span class="btn-ico">${isLocked ? '🔒' : '🔓'}</span><span class="btn-label"> ${isLocked ? 'Buka' : 'Tutup'} Pintu ${targetRm === 'kelas' ? 'Kelas' : 'Media'}</span>`;
+                btnDoor.className = isLocked ? 'btn danger' : 'btn';
+
+                const bK = document.getElementById('btnDoorKelas');
+                const bM = document.getElementById('btnDoorMedia');
+                bK.textContent = doors.kelas.locked ? '🔒 Kelas: Tertutup' : '🔓 Kelas: Terbuka';
+                bK.className = doors.kelas.locked ? 'btn danger' : 'btn';
+                bM.textContent = doors.media.locked ? '🔒 Media: Tertutup' : '🔓 Media: Terbuka';
+                bM.className = doors.media.locked ? 'btn danger' : 'btn';
+            }
+
+            const btnMic = document.getElementById('btnMic');
+            btnMic.disabled = !spk;
+            btnMic.innerHTML = `<span class="btn-ico">${spk ? '🎙️' : '🔒'}</span><span class="btn-label">${spk ? (me.micOn ? ' Mic: ON' : ' Mic: OFF') : ' Mic Terkunci'}</span>`;
+            btnMic.className = spk && me.micOn ? 'btn primary' : 'btn';
+
+            const btnHand = document.getElementById('btnHand');
+            btnHand.innerHTML = `<span class="btn-ico">✋</span><span class="btn-label">${me.handRaised ? ' Turunkan Tangan' : ' Angkat Tangan'}</span>`;
+            btnHand.className = me.handRaised ? 'btn accent' : 'btn';
+
+            const box = document.getElementById('audioStatusBox');
+            if (myRoom === 'yard' || myRoom === 'hall') {
+                box.className = 'audio-status-box speaking';
+                box.innerHTML = `<strong>Area Terbuka (${ROOMS[myRoom].name}):</strong> Suara Kelas &amp; Ruang Media terisolasi. Masuk ke salah satu ruangan.`;
+            } else if (me.role === 'guru') {
+                box.className = 'audio-status-box speaking';
+                box.innerHTML = `<strong>Mode Guru (${ROOMS[myRoom].name}):</strong> Suara Anda terdengar oleh seluruh siswa di ruangan ini.`;
+            } else if (inStg) {
+                box.className = 'audio-status-box speaking';
+                box.innerHTML = `<strong>Presenter (${ROOMS[myRoom].name}):</strong> Anda di karpet depan/podium, suara terdengar ke seluruh ruangan!`;
+            } else if (me.micAllowed) {
+                box.className = 'audio-status-box speaking';
+                box.innerHTML = `<strong>Diizinkan Bicara:</strong> Guru mengizinkan Anda berbicara di ${ROOMS[myRoom].name}.`;
+            } else {
+                box.className = 'audio-status-box locked';
+                box.innerHTML = `<strong>Menyimak (${ROOMS[myRoom].name}):</strong> Anda hanya mendengar Guru &amp; Presenter di ruangan ini.`;
+            }
+
+            const sameRoomActors = actors.filter(a => getRoomOf(a) === myRoom);
+            const activeSpeakers = sameRoomActors.filter(a => a.id !== me.id && canSpeak(a) && a.micOn);
+            document.getElementById('hearingList').innerHTML = activeSpeakers.length
+                ? `<strong>Terdengar di ruangan ini:</strong> ${activeSpeakers.map(s => s.name).join(', ')}`
+                : '<em>Tidak ada pembicara aktif lain di ruangan ini.</em>';
+
+            // Cloudflare Realtime SFU Simulation
+            const isPublishing = spk && me.micOn;
+            const subCount = activeSpeakers.length;
+            const pubCount = isPublishing ? 1 : 0;
+            const estKbps = (pubCount * 32) + (subCount * 32);
+            const sessionId = SFU_SESSIONS[me.id] || 'cf-sfu-demo';
+
+            sfuPill.textContent = `☁️ SFU: ${pubCount}↑ ${subCount}↓`;
+            const sfuHtml = `
+                <div class="sfu-row"><span>Session ID</span><span class="sfu-mono">${sessionId}</span></div>
+                <div class="sfu-row"><span>Room Channel</span><span class="sfu-mono">space:${myRoom}</span></div>
+                <div class="sfu-row"><span>Push (Publish)</span><span>${isPublishing ? `<strong style="color:var(--green)">1 track</strong> <span class="sfu-mono">(mic-${me.id})</span>` : '0 track (Muted)'}</span></div>
+                <div class="sfu-row"><span>Pull (Subscribe)</span><span><strong>${subCount} track</strong> ${subCount ? `<span class="sfu-mono">(${activeSpeakers.map(s => 'mic-' + s.id).join(', ')})</span>` : '(Hemat kuota)'}</span></div>
+                <div class="sfu-row"><span>Est. Bandwidth</span><span><strong>~${estKbps} kbps</strong> (1 WebRTC)</span></div>
+            `;
+            document.getElementById('sfuPopoverBody').innerHTML = sfuHtml;
+            document.getElementById('sfuSidebarBox').innerHTML = sfuHtml;
+
+            document.getElementById('pCount').textContent = sameRoomActors.length;
+            document.getElementById('participantList').innerHTML = sameRoomActors.map(a => {
+                const st = a.role === 'guru' ? 'Pengajar' : isInStage(a) ? 'Presenter' : a.micAllowed ? 'Diizinkan' : a.sittingSeatId ? `Kursi #${a.sittingSeatId}` : 'Berdiri';
+                const btn = me.role === 'guru' && a.role === 'siswa' && !isInStage(a)
+                    ? `<button class="btn ${a.micAllowed ? 'danger' : 'accent'}" style="padding:4px 8px;font-size:11px;" onclick="toggleAllow('${a.id}')">${a.micAllowed ? 'Kunci' : 'Izinkan'}</button>`
+                    : '';
+                return `<div class="p-item ${a.handRaised ? 'hand' : ''}"><div><strong>${a.handRaised ? '✋ ' : ''}${a.name} ${canSpeak(a) && a.micOn ? '🎙️' : ''}</strong><div class="p-meta">${st}</div></div>${btn}</div>`;
+            }).join('');
+        }
+
+        function drawMinimap() {
+            mCtx.clearRect(0, 0, 200, 120);
+            const toMX = x => ((x + 27) / 54) * 200;
+            const toMZ = z => ((z + 15) / 31) * 120;
+
+            mCtx.fillStyle = '#DCFCE7';
+            mCtx.fillRect(0, toMZ(6), 200, 120 - toMZ(6));
+            mCtx.fillStyle = '#EFF6FF';
+            mCtx.fillRect(toMX(-26), toMZ(-14), toMX(-4) - toMX(-26), toMZ(6) - toMZ(-14));
+            mCtx.fillStyle = '#ECFDF5';
+            mCtx.fillRect(toMX(4), toMZ(-14), toMX(26) - toMX(4), toMZ(6) - toMZ(-14));
+            mCtx.fillStyle = '#E2E8F0';
+            mCtx.fillRect(toMX(-4), toMZ(-14), toMX(4) - toMX(-4), toMZ(7.5) - toMZ(-14));
+
+            // Circular table icon on minimap
+            mCtx.strokeStyle = '#60A5FA';
+            mCtx.lineWidth = 2;
+            mCtx.beginPath();
+            mCtx.arc(toMX(15), toMZ(-2.5), 18, 0, Math.PI * 2);
+            mCtx.stroke();
+
+            mCtx.fillStyle = '#09090B';
+            mCtx.font = 'bold 9px system-ui';
+            mCtx.fillText('Kelas (40)', 18, 18);
+            mCtx.fillText('Media (20)', 128, 18);
+            mCtx.fillText('Halaman', 82, 112);
+
+            actors.forEach(a => {
+                mCtx.fillStyle = a.id === controlledId ? '#FF85BB' : a.role === 'guru' ? '#09090B' : '#3B82F6';
+                mCtx.beginPath();
+                mCtx.arc(toMX(a.x), toMZ(a.z), a.id === controlledId ? 4 : 2.6, 0, Math.PI * 2);
+                mCtx.fill();
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (currentRole === 'admin') return;
+
+            const me = getMe();
+            let dx = joyDx, dz = joyDz;
+            if (keys['w'] || keys['arrowup']) dz -= 1;
+            if (keys['s'] || keys['arrowdown']) dz += 1;
+            if (keys['a'] || keys['arrowleft']) dx -= 1;
+            if (keys['d'] || keys['arrowright']) dx += 1;
+
+            if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
+                standUp(me);
+                me.pendingSeatId = null;
+                me.targetX = null;
+                me.targetZ = null;
+                const len = Math.hypot(dx, dz);
+                const speed = Math.min(1, len) * 0.14;
+                const nx = me.x + (dx / len) * speed;
+                const nz = me.z + (dz / len) * speed;
+                if (!collidesWall(nx, me.z)) me.x = nx;
+                if (!collidesWall(me.x, nz)) me.z = nz;
+                me.rotY = Math.atan2(dx, dz);
+                me.walkPhase += 0.28;
+                if (me.role === 'siswa') {
+                    me.micOn = isInStage(me) ? true : (me.micAllowed ? me.micOn : false);
+                }
+                updateUI();
+            }
+
+            const isPortrait = container.clientWidth < 640;
+            const targetCamPos = isPortrait
+                ? new THREE.Vector3(me.x, 16.5, me.z + 15.0)
+                : new THREE.Vector3(me.x, 14.5, me.z + 13.5);
+            camera.position.lerp(targetCamPos, 0.08);
+            camera.lookAt(me.x, 0.6, me.z - 0.5);
+
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            const proj = new THREE.Vector3();
+
+            actors.forEach(a => {
+                let moving = false;
+                if (a.targetX !== null && a.targetZ !== null) {
+                    const dist = Math.hypot(a.targetX - a.x, a.targetZ - a.z);
+                    if (dist < 0.16) {
+                        a.x = a.targetX;
+                        a.z = a.targetZ;
+                        a.targetX = null;
+                        a.targetZ = null;
+                        if (a.pendingSeatId) {
+                            const s = seats.find(seat => seat.id === a.pendingSeatId);
+                            a.pendingSeatId = null;
+                            if (s) sitAtSeat(a, s);
+                        } else if (a.role === 'siswa' && isInStage(a)) {
+                            a.micOn = true;
+                        }
+                        updateUI();
+                    } else {
+                        const vx = (a.targetX - a.x) / dist;
+                        const vz = (a.targetZ - a.z) / dist;
+                        const nx = a.x + vx * 0.15;
+                        const nz = a.z + vz * 0.15;
+                        if (!collidesWall(nx, nz)) {
+                            a.x = nx;
+                            a.z = nz;
+                        } else {
+                            a.targetX = null;
+                            a.targetZ = null;
+                        }
+                        a.rotY = Math.atan2(vx, vz);
+                        a.walkPhase += 0.28;
+                        moving = true;
+                        if (a.id === me.id) updateUI();
+                    }
+                } else if (a.id === me.id && (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05)) {
+                    moving = true;
+                }
+
+                a.mesh.position.set(a.x, a.sittingSeatId ? 0.2 : 0, a.z);
+                a.mesh.rotation.y = a.rotY;
+
+                const { ring, footL, footR } = a.mesh.userData;
+                if (moving) {
+                    footL.rotation.x = Math.sin(a.walkPhase) * 0.5;
+                    footR.rotation.x = -Math.sin(a.walkPhase) * 0.5;
+                    a.mesh.position.y = Math.abs(Math.sin(a.walkPhase)) * 0.08;
+                } else {
+                    footL.rotation.x = 0;
+                    footR.rotation.x = 0;
+                }
+
+                const spk = canSpeak(a) && a.micOn;
+                ring.visible = spk;
+                if (spk) {
+                    const sc = 1 + Math.sin(Date.now() / 160) * 0.12;
+                    ring.scale.set(sc, sc, 1);
+                }
+
+                proj.set(a.x, a.sittingSeatId ? 2.15 : 1.95, a.z);
+                proj.project(camera);
+                const visible = proj.z < 1;
+                a.labelEl.style.display = visible ? 'block' : 'none';
+                a.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
+                a.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+                a.labelEl.className = `char-label ${a.id === me.id ? 'me' : ''}`;
+                a.labelEl.textContent = `${a.handRaised ? '✋ ' : ''}${a.name}${spk ? ' 🎙️' : ''}`;
+            });
+
+            drawMinimap();
+            renderer.render(scene, camera);
+        }
+
+        function onResize() {
+            if (!container.clientWidth || !container.clientHeight) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+        window.addEventListener('resize', onResize);
+
+        document.body.classList.add('role-siswa');
+        requestAnimationFrame(onResize);
+        updateUI();
+        animate();
+    </script>
+</body>
+</html>
