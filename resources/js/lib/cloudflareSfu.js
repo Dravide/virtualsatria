@@ -93,8 +93,27 @@ export class CloudflareSfuAudioClient {
             }
         };
 
-        // Initial offer SDP required by Cloudflare Realtime /sessions/new
-        this.pc.addTransceiver('audio', { direction: 'recvonly' });
+        // Cloudflare Realtime /sessions/new expects a sendonly (or sendrecv) track in the initial offer SDP.
+        // Use a silent AudioContext track so Siswa without mic permission can still open a session.
+        let dummyTrack = null;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                const ctx = new AudioCtx();
+                const dest = ctx.createMediaStreamDestination();
+                dummyTrack = dest.stream.getAudioTracks()[0] || null;
+                this.dummyCtx = ctx;
+            }
+        } catch {
+            // fallback below
+        }
+
+        if (dummyTrack) {
+            this.pc.addTransceiver(dummyTrack, { direction: 'sendonly' });
+        } else {
+            this.pc.addTransceiver('audio', { direction: 'sendonly' });
+        }
+
         const initOffer = await this.pc.createOffer();
         await this.pc.setLocalDescription(initOffer);
 
@@ -300,6 +319,7 @@ export class CloudflareSfuAudioClient {
         window.removeEventListener('pointerdown', this.unlockAudio);
         window.removeEventListener('keydown', this.unlockAudio);
         this.localStream?.getTracks().forEach((t) => t.stop());
+        this.dummyCtx?.close().catch(() => {});
         this.subscribed.forEach((entry) => entry.audioEl?.remove());
         this.subscribed.clear();
         this.audioContainer?.remove();
