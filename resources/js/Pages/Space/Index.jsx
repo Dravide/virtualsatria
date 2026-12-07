@@ -560,6 +560,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             handRaised: false,
             chatMessage: '',
             chatExpiresAt: 0,
+            pendingChat: null,
             walkPhase: 0,
             mesh: createSchoolAvatar({ role: meUser.role, accentColor: meUser.avatar_color || '#FF85BB' }),
             lbl: createLabelWrap(true),
@@ -742,7 +743,8 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             },
             showLocalChat(text) {
                 localActor.chatMessage = text;
-                localActor.chatExpiresAt = Date.now() + 7000;
+                localActor.chatExpiresAt = Date.now() + 10000;
+                localActor.pendingChat = text;
             },
         };
 
@@ -879,6 +881,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const rm = getRoomOfCoord(localActor.x, localActor.z);
             const spk = canLocalSpeak();
             const isPub = Boolean(sfuClientRef.current?.isPublished());
+            const outgoingChat = localActor.pendingChat;
             try {
                 const res = await fetch('/space/sync', {
                     method: 'POST',
@@ -892,11 +895,15 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         seat_id: localActor.seatId,
                         mic_on: spk && localActor.micOn,
                         hand_raised: localActor.handRaised,
+                        chat_message: outgoingChat,
                         sfu_session_id: sfuSessionRef.current,
                         sfu_track_name: spk && localActor.micOn && isPub ? `mic-${meUser.id}` : null,
                     }),
                 });
                 if (res.ok) {
+                    if (outgoingChat && localActor.pendingChat === outgoingChat) {
+                        localActor.pendingChat = null;
+                    }
                     const data = await res.json();
                     if (data?.superseded) {
                         isSupersededTab = true;
@@ -1342,23 +1349,24 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     display: flex;
                     flex-direction: column;
                     align-items: center;
-                    gap: 4px;
+                    gap: 5px;
                     pointer-events: none;
+                    z-index: 15;
                 }
                 .chat-bubble {
                     position: relative;
-                    max-width: 190px;
+                    max-width: 210px;
                     background: #FFFFFF;
                     color: #09090B;
-                    border: 1px solid #CBD5E1;
-                    border-radius: 10px;
-                    padding: 4px 9px;
-                    font-size: 11.5px;
-                    font-weight: 500;
+                    border: 1.5px solid #09090B;
+                    border-radius: 11px;
+                    padding: 5px 10px;
+                    font-size: 12px;
+                    font-weight: 600;
                     line-height: 1.3;
                     word-break: break-word;
                     text-align: center;
-                    box-shadow: 0 4px 12px rgba(2,26,84,0.16);
+                    box-shadow: 0 4px 14px rgba(0,0,0,0.18);
                 }
                 .chat-bubble::after {
                     content: '';
@@ -1369,8 +1377,8 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     width: 8px;
                     height: 8px;
                     background: #FFFFFF;
-                    border-right: 1px solid #CBD5E1;
-                    border-bottom: 1px solid #CBD5E1;
+                    border-right: 1.5px solid #09090B;
+                    border-bottom: 1.5px solid #09090B;
                 }
                 .char-label {
                     background: rgba(255, 255, 255, 0.94);

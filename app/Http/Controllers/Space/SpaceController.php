@@ -55,6 +55,7 @@ class SpaceController extends Controller
             'seat_id' => ['nullable', 'integer', 'min:1', 'max:78'],
             'mic_on' => ['required', 'boolean'],
             'hand_raised' => ['required', 'boolean'],
+            'chat_message' => ['nullable', 'string', 'max:140'],
             'sfu_session_id' => ['nullable', 'string', 'max:120'],
             'sfu_track_name' => ['nullable', 'string', 'max:120'],
         ]);
@@ -86,6 +87,11 @@ class SpaceController extends Controller
             'sfu_track_name' => $validated['sfu_track_name'] ?? $presence->sfu_track_name,
             'last_seen_at' => now(),
         ]);
+
+        if (filled($validated['chat_message'] ?? null)) {
+            $presence->chat_message = trim((string) $validated['chat_message']);
+            $presence->chat_expires_at = now()->addSeconds(10);
+        }
 
         if ($user->isGuru()) {
             $presence->mic_allowed = true;
