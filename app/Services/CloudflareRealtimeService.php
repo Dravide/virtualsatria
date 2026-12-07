@@ -26,10 +26,13 @@ class CloudflareRealtimeService
             ];
         }
 
-        return $this->client()
-            ->post('/sessions/new', $payload === [] ? new \stdClass : $payload)
-            ->throw()
-            ->json();
+        $client = $this->client();
+
+        $response = $payload === []
+            ? $client->withBody('{}', 'application/json')->post('/sessions/new')
+            : $client->post('/sessions/new', $payload);
+
+        return $response->throw()->json();
     }
 
     /**
