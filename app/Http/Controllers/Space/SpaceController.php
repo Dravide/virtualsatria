@@ -43,11 +43,11 @@ class SpaceController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
-            'room_slug' => ['required', 'string', 'in:yard,hall,kelas,media'],
+            'room_slug' => ['required', 'string', 'in:yard,hall,kelas,media,gazebo,meja-1,meja-2,meja-3,meja-4'],
             'x' => ['required', 'numeric', 'between:-30,30'],
-            'z' => ['required', 'numeric', 'between:-20,20'],
+            'z' => ['required', 'numeric', 'between:-20,26'],
             'rot_y' => ['required', 'numeric'],
-            'seat_id' => ['nullable', 'integer', 'min:1', 'max:60'],
+            'seat_id' => ['nullable', 'integer', 'min:1', 'max:78'],
             'mic_on' => ['required', 'boolean'],
             'hand_raised' => ['required', 'boolean'],
             'sfu_session_id' => ['nullable', 'string', 'max:120'],

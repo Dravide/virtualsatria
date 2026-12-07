@@ -35,6 +35,18 @@ export default function Dashboard({ stats, rooms, users }) {
         return 'blue';
     }
 
+    function layoutLabel(layoutType) {
+        if (layoutType === 'classroom_grid') return 'Grid Klasikal (5×8)';
+        if (layoutType === 'circular_table') return 'Meja Melingkar';
+        if (layoutType === 'gazebo_circle') return 'Gazebo Taman (10 Orang)';
+        if (layoutType === 'pair_table') return 'Meja Ngobrol Berdua (2 Orang)';
+        return layoutType;
+    }
+
+    function hasPhysicalDoor(slug) {
+        return slug === 'kelas' || slug === 'media';
+    }
+
     return (
         <div className="min-h-screen bg-zinc-50">
             <Head title="Admin Dashboard" />
@@ -89,7 +101,7 @@ export default function Dashboard({ stats, rooms, users }) {
                             <CardTitle className="text-2xl">{stats.total_rooms}</CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <p className="text-xs text-zinc-500">Kelas &amp; Ruang Media</p>
+                            <p className="text-xs text-zinc-500">Kelas, Media, Gazebo &amp; Meja Ngobrol</p>
                         </CardContent>
                     </Card>
                     <Card>
@@ -98,7 +110,7 @@ export default function Dashboard({ stats, rooms, users }) {
                             <CardTitle className="text-2xl">{stats.total_capacity}</CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <p className="text-xs text-zinc-500">40 Kelas + 20 Meja Melingkar</p>
+                            <p className="text-xs text-zinc-500">40 Kelas • 20 Media • 10 Gazebo • 4×2 Meja</p>
                         </CardContent>
                     </Card>
                     <Card>
@@ -146,24 +158,34 @@ export default function Dashboard({ stats, rooms, users }) {
                                     <TableRow key={room.id}>
                                         <TableCell className="font-medium">{room.name}</TableCell>
                                         <TableCell className="text-zinc-500">
-                                            {room.layout_type === 'classroom_grid' ? 'Grid Klasikal (5×8)' : 'Meja Melingkar'}
+                                            {layoutLabel(room.layout_type)}
                                         </TableCell>
                                         <TableCell>{room.capacity} Kursi</TableCell>
                                         <TableCell>{room.active_count} orang</TableCell>
                                         <TableCell>
-                                            <Badge variant={room.door_locked ? 'destructive' : 'success'}>
-                                                {room.door_locked ? 'Tertutup' : 'Terbuka'}
-                                            </Badge>
+                                            {hasPhysicalDoor(room.slug) ? (
+                                                <Badge variant={room.door_locked ? 'destructive' : 'success'}>
+                                                    {room.door_locked ? 'Tertutup' : 'Terbuka'}
+                                                </Badge>
+                                            ) : (
+                                                <Badge variant="blue">Area Halaman (Bebas Ngobrol)</Badge>
+                                            )}
                                         </TableCell>
                                         <TableCell className="text-right">
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => router.post(`/admin/rooms/${room.id}/toggle-lock`)}
-                                            >
-                                                {room.door_locked ? <DoorOpen className="h-3.5 w-3.5" /> : <DoorClosed className="h-3.5 w-3.5" />}
-                                                {room.door_locked ? 'Buka Pintu' : 'Tutup Pintu'}
-                                            </Button>
+                                            {hasPhysicalDoor(room.slug) ? (
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => router.post(`/admin/rooms/${room.id}/toggle-lock`)}
+                                                >
+                                                    {room.door_locked ? <DoorOpen className="h-3.5 w-3.5" /> : <DoorClosed className="h-3.5 w-3.5" />}
+                                                    {room.door_locked ? 'Buka Pintu' : 'Tutup Pintu'}
+                                                </Button>
+                                            ) : (
+                                                <Link href="/space">
+                                                    <Button variant="ghost" size="sm">Lihat di 3D</Button>
+                                                </Link>
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ))}

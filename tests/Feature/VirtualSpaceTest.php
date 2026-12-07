@@ -9,23 +9,27 @@ use Illuminate\Support\Facades\Http;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
-    Room::query()->create([
-        'slug' => 'kelas',
-        'name' => 'Ruang Kelas',
-        'layout_type' => 'classroom_grid',
-        'capacity' => 40,
-        'door_locked' => false,
-        'is_active' => true,
-    ]);
+    Room::query()->updateOrCreate(
+        ['slug' => 'kelas'],
+        [
+            'name' => 'Ruang Kelas',
+            'layout_type' => 'classroom_grid',
+            'capacity' => 40,
+            'door_locked' => false,
+            'is_active' => true,
+        ]
+    );
 
-    Room::query()->create([
-        'slug' => 'media',
-        'name' => 'Ruang Media',
-        'layout_type' => 'circular_table',
-        'capacity' => 20,
-        'door_locked' => false,
-        'is_active' => true,
-    ]);
+    Room::query()->updateOrCreate(
+        ['slug' => 'media'],
+        [
+            'name' => 'Ruang Media',
+            'layout_type' => 'circular_table',
+            'capacity' => 20,
+            'door_locked' => false,
+            'is_active' => true,
+        ]
+    );
 });
 
 it('redirects admin to admin dashboard and guru or siswa directly to virtual space on login', function (): void {
@@ -115,6 +119,32 @@ it('syncs participant coordinates and creates sfu session', function (): void {
         ->assertOk()
         ->assertJsonPath('rooms.media.capacity', 20)
         ->assertJsonPath('rooms.kelas.capacity', 40);
+
+    $this->actingAs($siswa)
+        ->post('/space/sync', [
+            'room_slug' => 'gazebo',
+            'x' => -14.0,
+            'z' => 15.0,
+            'rot_y' => 0.0,
+            'seat_id' => 62,
+            'mic_on' => true,
+            'hand_raised' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('rooms.gazebo.capacity', 10)
+        ->assertJsonPath('rooms.meja-1.capacity', 2);
+
+    $this->actingAs($siswa)
+        ->post('/space/sync', [
+            'room_slug' => 'meja-1',
+            'x' => 8.75,
+            'z' => 11.5,
+            'rot_y' => 1.57,
+            'seat_id' => 71,
+            'mic_on' => true,
+            'hand_raised' => false,
+        ])
+        ->assertOk();
 
     config()->set('services.cloudflare_realtime.app_id', 'test-app-id');
     config()->set('services.cloudflare_realtime.app_secret', 'test-secret');

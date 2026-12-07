@@ -12,27 +12,28 @@ class VirtualSpaceSeeder extends Seeder
 {
     public function run(): void
     {
-        Room::query()->updateOrCreate(
-            ['slug' => 'kelas'],
-            [
-                'name' => 'Ruang Kelas',
-                'layout_type' => 'classroom_grid',
-                'capacity' => 40,
-                'door_locked' => false,
-                'is_active' => true,
-            ]
-        );
+        $rooms = [
+            ['slug' => 'kelas', 'name' => 'Ruang Kelas', 'layout_type' => 'classroom_grid', 'capacity' => 40],
+            ['slug' => 'media', 'name' => 'Ruang Media', 'layout_type' => 'circular_table', 'capacity' => 20],
+            ['slug' => 'gazebo', 'name' => 'Gazebo Halaman', 'layout_type' => 'gazebo_circle', 'capacity' => 10],
+            ['slug' => 'meja-1', 'name' => 'Meja Ngobrol 1 (Halaman)', 'layout_type' => 'pair_table', 'capacity' => 2],
+            ['slug' => 'meja-2', 'name' => 'Meja Ngobrol 2 (Halaman)', 'layout_type' => 'pair_table', 'capacity' => 2],
+            ['slug' => 'meja-3', 'name' => 'Meja Ngobrol 3 (Halaman)', 'layout_type' => 'pair_table', 'capacity' => 2],
+            ['slug' => 'meja-4', 'name' => 'Meja Ngobrol 4 (Halaman)', 'layout_type' => 'pair_table', 'capacity' => 2],
+        ];
 
-        Room::query()->updateOrCreate(
-            ['slug' => 'media'],
-            [
-                'name' => 'Ruang Media',
-                'layout_type' => 'circular_table',
-                'capacity' => 20,
-                'door_locked' => false,
-                'is_active' => true,
-            ]
-        );
+        foreach ($rooms as $room) {
+            Room::query()->updateOrCreate(
+                ['slug' => $room['slug']],
+                [
+                    'name' => $room['name'],
+                    'layout_type' => $room['layout_type'],
+                    'capacity' => $room['capacity'],
+                    'door_locked' => false,
+                    'is_active' => true,
+                ]
+            );
+        }
 
         User::query()->updateOrCreate(
             ['email' => 'admin@virtualsatria.test'],
