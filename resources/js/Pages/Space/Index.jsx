@@ -11,6 +11,18 @@ const PAIR_TABLES = [
     { slug: 'meja-4', name: 'Meja Ngobrol 4 (2 Kursi)', x: 19, z: 18.5, radius: 2.2 },
 ];
 
+const SHORT_ROOM_NAMES = {
+    kelas: 'Ruang Kelas',
+    media: 'Ruang Media',
+    gazebo: 'Gazebo',
+    'meja-1': 'Meja Ngobrol 1',
+    'meja-2': 'Meja Ngobrol 2',
+    'meja-3': 'Meja Ngobrol 3',
+    'meja-4': 'Meja Ngobrol 4',
+    hall: 'Koridor',
+    yard: 'Halaman',
+};
+
 const GAZEBO_POS = { x: -14, z: 15, radius: 4.7 };
 
 const ROOMS_META = {
@@ -1421,42 +1433,65 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             <main className={isSiswa ? 'relative flex-1 overflow-hidden' : 'mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-[1fr_320px]'}>
                 <section className={isSiswa ? 'relative h-full w-full' : 'relative flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white'}>
                     {/* Floating or Top Status Bar */}
-                    <div className={isSiswa ? 'absolute top-2.5 left-2.5 z-20 flex flex-wrap items-center gap-1.5 rounded-full border border-zinc-200 bg-white/90 px-2.5 py-1 text-xs shadow-sm backdrop-blur' : 'flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs'}>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-full border border-pink-200 bg-pink-50 px-2.5 py-0.5 font-semibold text-zinc-900">
-                                {notice || `Lokasi: ${myRoomMeta.name}`}
+                    {isSiswa ? (
+                        <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
+                            <span className="rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1 text-xs font-semibold text-zinc-900 shadow-sm backdrop-blur">
+                                {notice || `📍 ${SHORT_ROOM_NAMES[uiState.room] || myRoomMeta.name}`}
                             </span>
-                            <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 font-semibold">
-                                {uiState.seatId ? `Duduk #${uiState.seatId}` : 'Berdiri'}
-                            </span>
-                            {!isSiswa && myRoomMeta.capacity > 0 && (
-                                <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
-                                    Kursi: {uiState.filledSeats}/{myRoomMeta.capacity}
-                                </span>
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => setSfuOpen((v) => !v)}
-                                className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700 cursor-pointer"
-                            >
-                                ☁️ SFU: {pubCount}↑ {subCount}↓
-                            </button>
                             {autoplayBlocked && (
                                 <button
                                     type="button"
                                     onClick={() => sfuClientRef.current?.unlockAudio()}
-                                    className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 font-bold text-amber-900 cursor-pointer animate-pulse"
+                                    className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 shadow-sm cursor-pointer animate-pulse"
                                 >
-                                    🔊 Aktifkan Suara
+                                    🔊 Aktifkan
                                 </button>
                             )}
+                            <button
+                                type="button"
+                                onClick={() => router.post('/logout')}
+                                title="Keluar"
+                                className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200/90 bg-white/90 text-xs text-zinc-600 shadow-sm backdrop-blur cursor-pointer hover:bg-red-50 hover:text-red-600"
+                            >
+                                ⏻
+                            </button>
                         </div>
-                        {!isSiswa && (
+                    ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-full border border-pink-200 bg-pink-50 px-2.5 py-0.5 font-semibold text-zinc-900">
+                                    {notice || `Lokasi: ${myRoomMeta.name}`}
+                                </span>
+                                <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 font-semibold">
+                                    {uiState.seatId ? `Duduk #${uiState.seatId}` : 'Berdiri'}
+                                </span>
+                                {myRoomMeta.capacity > 0 && (
+                                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
+                                        Kursi: {uiState.filledSeats}/{myRoomMeta.capacity}
+                                    </span>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setSfuOpen((v) => !v)}
+                                    className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700 cursor-pointer"
+                                >
+                                    ☁️ SFU: {pubCount}↑ {subCount}↓
+                                </button>
+                                {autoplayBlocked && (
+                                    <button
+                                        type="button"
+                                        onClick={() => sfuClientRef.current?.unlockAudio()}
+                                        className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 font-bold text-amber-900 cursor-pointer animate-pulse"
+                                    >
+                                        🔊 Aktifkan Suara
+                                    </button>
+                                )}
+                            </div>
                             <span className="hidden text-[11px] text-zinc-500 sm:inline">
                                 WASD / Panah / Tap Lantai • Duduk: E
                             </span>
-                        )}
-                    </div>
+                        </div>
+                    )}
 
                     {/* SFU Popover */}
                     {sfuOpen && (
@@ -1494,17 +1529,17 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             ref={minimapRef}
                             width={200}
                             height={120}
-                            className="pointer-events-none absolute top-2.5 right-2.5 h-[72px] w-[120px] rounded-lg border-2 border-zinc-950 bg-white/90 shadow-md sm:h-[102px] sm:w-[170px]"
+                            className="pointer-events-none absolute top-2.5 right-2.5 h-[64px] w-[106px] rounded-lg border border-zinc-900/80 bg-white/90 shadow-sm sm:h-[102px] sm:w-[170px]"
                         />
 
                         {/* Virtual Joystick for HP */}
                         <div
                             ref={joystickZoneRef}
-                            className="absolute bottom-3.5 left-3.5 z-20 flex h-24 w-24 touch-none select-none items-center justify-center rounded-full border-2 border-white/80 bg-zinc-950/20 backdrop-blur-xs"
+                            className="absolute bottom-3 left-3 z-20 flex h-[84px] w-[84px] touch-none select-none items-center justify-center rounded-full border-2 border-white/80 bg-zinc-950/20 backdrop-blur-xs"
                         >
                             <div
                                 ref={joystickKnobRef}
-                                className="pointer-events-none h-10 w-10 rounded-full border-2 border-zinc-950 bg-white/95 shadow-md"
+                                className="pointer-events-none h-9 w-9 rounded-full border-2 border-zinc-950 bg-white/95 shadow-md"
                             />
                         </div>
                     </div>
@@ -1513,7 +1548,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     {speakerMenuOpen && (
                         <div
                             className={`absolute z-30 w-52 rounded-2xl border border-zinc-200 bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur ${
-                                isSiswa ? 'right-2.5 bottom-28' : 'bottom-16 left-3'
+                                isSiswa ? 'right-3 bottom-16' : 'bottom-16 left-3'
                             }`}
                         >
                             <div className="px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
@@ -1555,7 +1590,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         <form
                             onSubmit={handleSendChat}
                             className={`absolute z-30 flex items-center gap-1.5 rounded-2xl border border-zinc-200 bg-white/95 p-1.5 shadow-xl backdrop-blur ${
-                                isSiswa ? 'right-2.5 bottom-28 w-[calc(100%-20px)] max-w-xs' : 'bottom-16 left-3 w-80'
+                                isSiswa ? 'right-3 bottom-16 w-[calc(100%-24px)] max-w-xs' : 'bottom-16 left-3 w-80'
                             }`}
                         >
                             <input
@@ -1577,35 +1612,29 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         </form>
                     )}
 
-                    {/* Controls Dock (Icon-only floating for Siswa, full labeled bar for Guru) */}
-                    <div
-                        className={
-                            isSiswa
-                                ? 'absolute right-2.5 bottom-3 z-20 flex max-w-[240px] flex-wrap justify-end gap-1.5 rounded-2xl border border-zinc-200 bg-white/90 p-1.5 shadow-lg backdrop-blur'
-                                : 'flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 bg-white p-2.5'
-                        }
-                    >
-                        <div className="flex flex-wrap gap-1.5">
+                    {/* Controls Dock (Single-row minimal core icons for Siswa, full labeled bar for Guru) */}
+                    {isSiswa ? (
+                        <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1.5 rounded-2xl border border-zinc-200/90 bg-white/92 p-1.5 shadow-lg backdrop-blur">
                             <button
                                 type="button"
                                 disabled={!canSpeakNow}
                                 onClick={() => apiRef.current.toggleMic?.()}
                                 title="Mic ON / OFF"
-                                className={`inline-flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-45 ${
-                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5'
-                                } ${canSpeakNow && uiState.micOn ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'}`}
+                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer disabled:opacity-45 ${
+                                    canSpeakNow && uiState.micOn ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                }`}
                             >
-                                <span>{canSpeakNow ? '🎙️' : '🔒'}</span>
-                                {!isSiswa && <span className="ml-1">{canSpeakNow ? (uiState.micOn ? 'Mic: ON' : 'Mic: OFF') : 'Terkunci'}</span>}
+                                {canSpeakNow ? '🎙️' : '🔒'}
                             </button>
 
                             <button
                                 type="button"
-                                onClick={() => setSpeakerMenuOpen((v) => !v)}
-                                title="Menu Loudspeaker / Output Suara"
-                                className={`inline-flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer ${
-                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5'
-                                } ${
+                                onClick={() => {
+                                    setSpeakerMenuOpen((v) => !v);
+                                    setChatOpen(false);
+                                }}
+                                title="Output Suara / Loudspeaker"
+                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
                                     speakerMode === 'loudspeaker'
                                         ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
                                         : speakerMode === 'mute'
@@ -1613,12 +1642,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                           : 'border-zinc-200 bg-white text-zinc-900'
                                 }`}
                             >
-                                <span>{speakerMode === 'loudspeaker' ? '🔊' : speakerMode === 'normal' ? '🎧' : '🔇'}</span>
-                                {!isSiswa && (
-                                    <span className="ml-1">
-                                        {speakerMode === 'loudspeaker' ? 'Loudspeaker' : speakerMode === 'normal' ? 'Earphone' : 'Mute'}
-                                    </span>
-                                )}
+                                {speakerMode === 'loudspeaker' ? '🔊' : speakerMode === 'normal' ? '🎧' : '🔇'}
                             </button>
 
                             <button
@@ -1627,51 +1651,95 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                     setChatOpen((v) => !v);
                                     setSpeakerMenuOpen(false);
                                 }}
-                                title="Kirim Chat (muncul di atas kepala)"
-                                className={`inline-flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer ${
-                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5'
-                                } ${chatOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'}`}
+                                title="Chat"
+                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
+                                    chatOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                }`}
                             >
-                                <span>💬</span>
-                                {!isSiswa && <span className="ml-1">Chat</span>}
+                                💬
                             </button>
 
-                            {isSiswa && (
-                                <>
-                                    <button
-                                        type="button"
-                                        onClick={() => apiRef.current.toggleHand?.()}
-                                        title="Angkat Tangan"
-                                        className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border text-base cursor-pointer ${
-                                            uiState.handRaised ? 'border-pink-400 bg-pink-200' : 'border-zinc-200 bg-white'
-                                        }`}
-                                    >
-                                        ✋
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => apiRef.current.toggleSit?.()}
-                                        title="Duduk / Berdiri"
-                                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-base cursor-pointer"
-                                    >
-                                        🪑
-                                    </button>
-                                </>
+                            {(uiState.room === 'kelas' || uiState.room === 'media') && (
+                                <button
+                                    type="button"
+                                    onClick={() => apiRef.current.toggleHand?.()}
+                                    title="Angkat Tangan"
+                                    className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
+                                        uiState.handRaised ? 'border-pink-400 bg-pink-200' : 'border-zinc-200 bg-white'
+                                    }`}
+                                >
+                                    ✋
+                                </button>
                             )}
 
                             <button
                                 type="button"
-                                onClick={() => apiRef.current.goStage?.()}
-                                title="Ke Depan / Podium"
-                                className={`inline-flex items-center justify-center rounded-lg border border-pink-300 bg-pink-200 font-semibold text-zinc-900 cursor-pointer ${
-                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5 text-xs'
+                                onClick={() => apiRef.current.toggleSit?.()}
+                                title="Duduk / Berdiri"
+                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
+                                    uiState.seatId ? 'border-blue-300 bg-blue-50 text-blue-900' : 'border-zinc-200 bg-white text-zinc-900'
                                 }`}
                             >
-                                <span>🎤</span>
-                                {!isSiswa && <span className="ml-1">Podium</span>}
+                                🪑
                             </button>
+                        </div>
+                    ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 bg-white p-2.5">
+                            <div className="flex flex-wrap gap-1.5">
+                                <button
+                                    type="button"
+                                    disabled={!canSpeakNow}
+                                    onClick={() => apiRef.current.toggleMic?.()}
+                                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-45 ${
+                                        canSpeakNow && uiState.micOn ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                    }`}
+                                >
+                                    <span>{canSpeakNow ? '🎙️' : '🔒'}</span>
+                                    <span className="ml-1">{canSpeakNow ? (uiState.micOn ? 'Mic: ON' : 'Mic: OFF') : 'Terkunci'}</span>
+                                </button>
 
-                            {isGuruOrAdmin && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSpeakerMenuOpen((v) => !v);
+                                        setChatOpen(false);
+                                    }}
+                                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                        speakerMode === 'loudspeaker'
+                                            ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                            : speakerMode === 'mute'
+                                              ? 'border-red-200 bg-red-50 text-red-700'
+                                              : 'border-zinc-200 bg-white text-zinc-900'
+                                    }`}
+                                >
+                                    <span>{speakerMode === 'loudspeaker' ? '🔊' : speakerMode === 'normal' ? '🎧' : '🔇'}</span>
+                                    <span className="ml-1">
+                                        {speakerMode === 'loudspeaker' ? 'Loudspeaker' : speakerMode === 'normal' ? 'Earphone' : 'Mute'}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setChatOpen((v) => !v);
+                                        setSpeakerMenuOpen(false);
+                                    }}
+                                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                        chatOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                    }`}
+                                >
+                                    <span>💬</span>
+                                    <span className="ml-1">Chat</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => apiRef.current.goStage?.()}
+                                    className="inline-flex items-center justify-center rounded-lg border border-pink-300 bg-pink-200 px-3 py-1.5 text-xs font-semibold text-zinc-900 cursor-pointer"
+                                >
+                                    🎤 Podium
+                                </button>
+
                                 <button
                                     type="button"
                                     onClick={() => handleToggleDoor(apiRef.current.getSideRoomForDoor?.() || 'kelas')}
@@ -1679,35 +1747,24 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                 >
                                     🚪 Tutup / Buka Pintu
                                 </button>
-                            )}
-                        </div>
+                            </div>
 
-                        <div className="flex flex-wrap gap-1.5">
-                            <button type="button" onClick={() => apiRef.current.teleport?.('gazebo')} title="Gazebo (10 Kursi)" className={`inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white cursor-pointer ${isSiswa ? 'h-9 w-9 text-base' : 'px-2.5 py-1.5 text-xs font-semibold'}`}>
-                                🛖{!isSiswa && ' Gazebo'}
-                            </button>
-                            <button type="button" onClick={() => apiRef.current.teleport?.('meja-1')} title="Meja Ngobrol Berdua" className={`inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white cursor-pointer ${isSiswa ? 'h-9 w-9 text-base' : 'px-2.5 py-1.5 text-xs font-semibold'}`}>
-                                ☕{!isSiswa && ' Meja 2P'}
-                            </button>
-                            <button type="button" onClick={() => apiRef.current.teleport?.('kelas')} title="Kelas (40 Kursi)" className={`inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white cursor-pointer ${isSiswa ? 'h-9 w-9 text-base' : 'px-2.5 py-1.5 text-xs font-semibold'}`}>
-                                🏫{!isSiswa && ' Kelas'}
-                            </button>
-                            <button type="button" onClick={() => apiRef.current.teleport?.('media')} title="Ruang Media (20 Kursi)" className={`inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white cursor-pointer ${isSiswa ? 'h-9 w-9 text-base' : 'px-2.5 py-1.5 text-xs font-semibold'}`}>
-                                🎬{!isSiswa && ' Media'}
-                            </button>
-
-                            {isSiswa && (
-                                <button
-                                    type="button"
-                                    onClick={() => router.post('/logout')}
-                                    title="Keluar"
-                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-base cursor-pointer"
-                                >
-                                    ⏻
+                            <div className="flex flex-wrap gap-1.5">
+                                <button type="button" onClick={() => apiRef.current.teleport?.('gazebo')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    🛖 Gazebo
                                 </button>
-                            )}
+                                <button type="button" onClick={() => apiRef.current.teleport?.('meja-1')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    ☕ Meja 2P
+                                </button>
+                                <button type="button" onClick={() => apiRef.current.teleport?.('kelas')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    🏫 Kelas
+                                </button>
+                                <button type="button" onClick={() => apiRef.current.teleport?.('media')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    🎬 Media
+                                </button>
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </section>
 
                 {/* Teacher Sidebar */}
