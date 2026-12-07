@@ -58,6 +58,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     const [sfuSessionId, setSfuSessionId] = useState(null);
     const [sfuOpen, setSfuOpen] = useState(false);
     const [sfuError, setSfuError] = useState(null);
+    const [autoplayBlocked, setAutoplayBlocked] = useState(false);
     const [notice, setNotice] = useState(null);
 
     const [uiState, setUiState] = useState({
@@ -87,12 +88,13 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     useEffect(() => {
         const client = new CloudflareSfuAudioClient({
             userId: meUser.id,
-            onStatusChange: ({ sessionId, micError }) => {
+            onStatusChange: ({ sessionId, micError, autoplayBlocked: blocked }) => {
                 if (sessionId) {
                     sfuSessionRef.current = sessionId;
                     setSfuSessionId(sessionId);
                 }
-                if (micError) setSfuError(micError);
+                if (micError !== undefined) setSfuError(micError);
+                if (blocked !== undefined) setAutoplayBlocked(blocked);
             },
         });
         sfuClientRef.current = client;
@@ -662,27 +664,32 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         };
         window.addEventListener('resize', onResize);
 
-        // Periodic backend sync
-        const syncInterval = setInterval(() => {
+        // Sequential sync loop (350ms) so requests never pile up on mobile
+        let syncDisposed = false;
+        let syncTimer = null;
+        async function runSync() {
+            if (syncDisposed) return;
             const rm = getRoomOfCoord(localActor.x, localActor.z);
             const spk = canLocalSpeak();
-            fetch('/space/sync', {
-                method: 'POST',
-                headers: csrfHeaders(),
-                body: JSON.stringify({
-                    room_slug: rm,
-                    x: Number(localActor.x.toFixed(2)),
-                    z: Number(localActor.z.toFixed(2)),
-                    rot_y: Number(localActor.rotY.toFixed(3)),
-                    seat_id: localActor.seatId,
-                    mic_on: spk && localActor.micOn,
-                    hand_raised: localActor.handRaised,
-                    sfu_session_id: sfuSessionRef.current,
-                    sfu_track_name: spk && localActor.micOn ? `mic-${meUser.id}` : null,
-                }),
-            })
-                .then((r) => r.json())
-                .then((data) => {
+            const isPub = Boolean(sfuClientRef.current?.isPublished());
+            try {
+                const res = await fetch('/space/sync', {
+                    method: 'POST',
+                    headers: csrfHeaders(),
+                    body: JSON.stringify({
+                        room_slug: rm,
+                        x: Number(localActor.x.toFixed(2)),
+                        z: Number(localActor.z.toFixed(2)),
+                        rot_y: Number(localActor.rotY.toFixed(3)),
+                        seat_id: localActor.seatId,
+                        mic_on: spk && localActor.micOn,
+                        hand_raised: localActor.handRaised,
+                        sfu_session_id: sfuSessionRef.current,
+                        sfu_track_name: spk && localActor.micOn && isPub ? `mic-${meUser.id}` : null,
+                    }),
+                });
+                if (res.ok) {
+                    const data = await res.json();
                     if (data?.rooms) setRoomsState(data.rooms);
                     if (data?.participants) {
                         setParticipantsState(data.participants);
@@ -695,9 +702,16 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             pushUiSnapshot();
                         }
                     }
-                })
-                .catch(() => {});
-        }, 900);
+                }
+            } catch {
+                // ignore transient network errors
+            } finally {
+                if (!syncDisposed) {
+                    syncTimer = setTimeout(runSync, 350);
+                }
+            }
+        }
+        runSync();
 
         function drawMinimap() {
             mCtx.clearRect(0, 0, 200, 120);
@@ -740,10 +754,20 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         }
 
         let rafId = 0;
+        let lastTime = performance.now();
         const proj = new THREE.Vector3();
 
-        function animate() {
+        function shortestAngleDiff(current, target) {
+            let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+            if (diff < -Math.PI) diff += Math.PI * 2;
+            return diff;
+        }
+
+        function animate(now = performance.now()) {
             rafId = requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+            const smoothFactor = 1 - Math.exp(-8.5 * dt);
 
             // Sync 3D door visuals
             ['kelas', 'media'].forEach((key) => {
@@ -852,7 +876,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             localActor.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
             localActor.labelEl.textContent = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
 
-            // Render remote avatars
+            // Render remote avatars with smooth time-based interpolation + walk animation
             const seenIds = new Set();
             participantsRef.current.forEach((p) => {
                 if (p.user_id === meUser.id) return;
@@ -866,17 +890,44 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         x: p.x,
                         z: p.z,
                         rotY: p.rot_y,
+                        targetX: p.x,
+                        targetZ: p.z,
+                        targetRotY: p.rot_y,
+                        walkPhase: 0,
                         mesh: createAvatar(p.color),
                         labelEl: lbl,
                     };
                     remoteActors.set(p.user_id, rem);
                 }
-                rem.x += (p.x - rem.x) * 0.2;
-                rem.z += (p.z - rem.z) * 0.2;
-                rem.rotY = p.rot_y;
-                rem.mesh.position.set(rem.x, p.seat_id ? 0.2 : 0, rem.z);
+                rem.targetX = p.x;
+                rem.targetZ = p.z;
+                rem.targetRotY = p.rot_y;
+
+                const dist = Math.hypot(rem.targetX - rem.x, rem.targetZ - rem.z);
+                if (dist > 8) {
+                    // Teleport jump if very far
+                    rem.x = rem.targetX;
+                    rem.z = rem.targetZ;
+                } else {
+                    rem.x += (rem.targetX - rem.x) * smoothFactor;
+                    rem.z += (rem.targetZ - rem.z) * smoothFactor;
+                }
+                rem.rotY += shortestAngleDiff(rem.rotY, rem.targetRotY) * smoothFactor;
+
+                const remMoving = dist > 0.05 && !p.seat_id;
+                const { ring: remRing, footL: remFootL, footR: remFootR } = rem.mesh.userData;
+                if (remMoving) {
+                    rem.walkPhase += dt * 14;
+                    remFootL.rotation.x = Math.sin(rem.walkPhase) * 0.5;
+                    remFootR.rotation.x = -Math.sin(rem.walkPhase) * 0.5;
+                    rem.mesh.position.set(rem.x, Math.abs(Math.sin(rem.walkPhase)) * 0.08, rem.z);
+                } else {
+                    remFootL.rotation.x = 0;
+                    remFootR.rotation.x = 0;
+                    rem.mesh.position.set(rem.x, p.seat_id ? 0.2 : 0, rem.z);
+                }
                 rem.mesh.rotation.y = rem.rotY;
-                rem.mesh.userData.ring.visible = Boolean(p.mic_on);
+                remRing.visible = Boolean(p.mic_on);
 
                 proj.set(rem.x, p.seat_id ? 2.15 : 1.95, rem.z).project(camera);
                 rem.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
@@ -902,7 +953,8 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
         return () => {
             cancelAnimationFrame(rafId);
-            clearInterval(syncInterval);
+            syncDisposed = true;
+            if (syncTimer) clearTimeout(syncTimer);
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('keyup', onKeyUp);
             window.removeEventListener('resize', onResize);
@@ -1023,6 +1075,15 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             >
                                 ☁️ SFU: {pubCount}↑ {subCount}↓
                             </button>
+                            {autoplayBlocked && (
+                                <button
+                                    type="button"
+                                    onClick={() => sfuClientRef.current?.unlockAudio()}
+                                    className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 font-bold text-amber-900 cursor-pointer animate-pulse"
+                                >
+                                    🔊 Aktifkan Suara
+                                </button>
+                            )}
                         </div>
                         {!isSiswa && (
                             <span className="hidden text-[11px] text-zinc-500 sm:inline">

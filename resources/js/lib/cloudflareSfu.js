@@ -20,7 +20,10 @@ export class CloudflareSfuAudioClient {
         this.published = false;
         this.subscribed = new Map(); // key -> { mid, audioEl }
         this.audioContainer = null;
+        this.autoplayBlocked = false;
         this.queue = Promise.resolve();
+
+        this.unlockAudio = this.unlockAudio.bind(this);
     }
 
     enqueue(fn) {
@@ -30,12 +33,37 @@ export class CloudflareSfuAudioClient {
         return this.queue;
     }
 
+    unlockAudio() {
+        if (!this.audioContainer) return;
+        const audios = this.audioContainer.querySelectorAll('audio');
+        audios.forEach((audio) => {
+            audio.muted = false;
+            audio.volume = 1;
+            audio.play()
+                .then(() => {
+                    if (this.autoplayBlocked) {
+                        this.autoplayBlocked = false;
+                        this.onStatusChange?.({ autoplayBlocked: false });
+                    }
+                })
+                .catch(() => {});
+        });
+    }
+
+    isPublished() {
+        return this.published;
+    }
+
     async init() {
         const res = await fetch('/space/sfu/sessions', {
             method: 'POST',
             headers: csrfHeaders(),
             body: JSON.stringify({}),
         });
+        if (!res.ok) {
+            this.onStatusChange?.({ micError: `SFU session error (${res.status})` });
+            return null;
+        }
         const data = await res.json();
         this.sessionId = data.sessionId;
         this.simulated = Boolean(data.simulated);
@@ -50,14 +78,23 @@ export class CloudflareSfuAudioClient {
             this.audioContainer.style.display = 'none';
             document.body.appendChild(this.audioContainer);
 
+            window.addEventListener('pointerdown', this.unlockAudio, { passive: true });
+            window.addEventListener('keydown', this.unlockAudio, { passive: true });
+
             this.pc.ontrack = (event) => {
                 const stream = event.streams?.[0] || new MediaStream([event.track]);
                 const audio = document.createElement('audio');
                 audio.autoplay = true;
                 audio.playsInline = true;
+                audio.muted = false;
+                audio.volume = 1;
                 audio.srcObject = stream;
                 this.audioContainer?.appendChild(audio);
-                audio.play().catch(() => {});
+
+                audio.play().catch(() => {
+                    this.autoplayBlocked = true;
+                    this.onStatusChange?.({ autoplayBlocked: true });
+                });
 
                 const mid = event.transceiver?.mid;
                 if (mid) {
@@ -92,8 +129,6 @@ export class CloudflareSfuAudioClient {
 
             if (!navigator.mediaDevices?.getUserMedia) {
                 this.onStatusChange?.({
-                    sessionId: this.sessionId,
-                    simulated: this.simulated,
                     micError: 'Browser memblokir mic (butuh HTTPS / localhost).',
                 });
                 return;
@@ -130,16 +165,21 @@ export class CloudflareSfuAudioClient {
                             ],
                         }),
                     });
+
+                    if (!res.ok) {
+                        this.onStatusChange?.({ micError: `Gagal publish mic (${res.status})` });
+                        return;
+                    }
+
                     const data = await res.json();
                     if (data.sessionDescription) {
                         await this.pc.setRemoteDescription(data.sessionDescription);
                     }
                     this.published = true;
+                    this.onStatusChange?.({ micError: null });
                 }
             } catch (err) {
                 this.onStatusChange?.({
-                    sessionId: this.sessionId,
-                    simulated: this.simulated,
                     micError: 'Izin mikrofon ditolak atau perangkat tidak ditemukan.',
                 });
             }
@@ -198,11 +238,16 @@ export class CloudflareSfuAudioClient {
                     tracks: toPull.map((item) => item.track),
                 }),
             });
+
+            if (!res.ok) {
+                return;
+            }
+
             const data = await res.json();
 
             (data.tracks || []).forEach((t, idx) => {
                 const key = toPull[idx]?.key;
-                if (key && t.mid) {
+                if (key && t.mid && !t.errorCode) {
                     this.subscribed.set(key, { mid: t.mid, audioEl: null });
                 }
             });
@@ -224,6 +269,8 @@ export class CloudflareSfuAudioClient {
     }
 
     destroy() {
+        window.removeEventListener('pointerdown', this.unlockAudio);
+        window.removeEventListener('keydown', this.unlockAudio);
         this.localStream?.getTracks().forEach((t) => t.stop());
         this.subscribed.forEach((entry) => entry.audioEl?.remove());
         this.subscribed.clear();
