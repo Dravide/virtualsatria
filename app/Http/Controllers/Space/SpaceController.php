@@ -9,6 +9,7 @@ use App\Models\SpacePresence;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -17,10 +18,12 @@ class SpaceController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
+        $clientToken = Str::random(16);
 
         SpacePresence::query()->updateOrCreate(
             ['user_id' => $user->id],
             [
+                'active_client_token' => $clientToken,
                 'room_slug' => $user->isGuru() ? 'kelas' : 'yard',
                 'x' => $user->isGuru() ? -15 : 0,
                 'z' => $user->isGuru() ? -11.5 : 10.5,
@@ -35,6 +38,7 @@ class SpaceController extends Controller
             'rooms' => $this->serializeRooms(),
             'participants' => $this->serializeParticipants(),
             'sfuConfigured' => filled(config('services.cloudflare_realtime.app_id')),
+            'clientToken' => $clientToken,
         ]);
     }
 
@@ -43,6 +47,7 @@ class SpaceController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
+            'client_token' => ['nullable', 'string', 'max:32'],
             'room_slug' => ['required', 'string', 'in:yard,hall,kelas,media,gazebo,meja-1,meja-2,meja-3,meja-4'],
             'x' => ['required', 'numeric', 'between:-30,30'],
             'z' => ['required', 'numeric', 'between:-20,26'],
@@ -55,6 +60,19 @@ class SpaceController extends Controller
         ]);
 
         $presence = SpacePresence::query()->firstOrNew(['user_id' => $user->id]);
+
+        if (
+            $presence->exists
+            && $presence->active_client_token
+            && ($validated['client_token'] ?? null) !== null
+            && $validated['client_token'] !== $presence->active_client_token
+        ) {
+            return response()->json([
+                'superseded' => true,
+                'rooms' => $this->serializeRooms(),
+                'participants' => $this->serializeParticipants(),
+            ]);
+        }
 
         $presence->fill([
             'room_slug' => $validated['room_slug'],

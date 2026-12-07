@@ -15,6 +15,7 @@ class SpacePresence extends Model
      */
     protected $fillable = [
         'user_id',
+        'active_client_token',
         'room_slug',
         'x',
         'z',

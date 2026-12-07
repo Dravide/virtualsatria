@@ -64,7 +64,7 @@ function isInStageCoord(x, z) {
     return x >= st.minX && x <= st.maxX && z >= st.minZ && z <= st.maxZ;
 }
 
-export default function SpaceIndex({ rooms: initialRooms, participants: initialParticipants, sfuConfigured }) {
+export default function SpaceIndex({ rooms: initialRooms, participants: initialParticipants, sfuConfigured, clientToken }) {
     const { auth } = usePage().props;
     const meUser = auth.user;
     const isSiswa = meUser.role === 'siswa';
@@ -884,6 +884,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     method: 'POST',
                     headers: csrfHeaders(),
                     body: JSON.stringify({
+                        client_token: clientToken || null,
                         room_slug: rm,
                         x: Number(localActor.x.toFixed(2)),
                         z: Number(localActor.z.toFixed(2)),
@@ -897,6 +898,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 });
                 if (res.ok) {
                     const data = await res.json();
+                    if (data?.superseded) {
+                        isSupersededTab = true;
+                        setNotice('⚠️ Akun ini aktif di perangkat/tab lain — refresh halaman ini untuk mengambil alih.');
+                        return;
+                    }
                     if (data?.rooms) {
                         roomsRef.current = data.rooms;
                         setRoomsState((prev) => {
