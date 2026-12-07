@@ -856,11 +856,26 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         };
         window.addEventListener('resize', onResize);
 
+        // Prevent two tabs in the same browser with the same account from fighting over SpacePresence
+        const tabId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        let isSupersededTab = false;
+        let bc = null;
+        if (typeof BroadcastChannel !== 'undefined') {
+            bc = new BroadcastChannel(`virtualsatria-space-${meUser.id}`);
+            bc.postMessage({ type: 'claim', tabId });
+            bc.onmessage = (ev) => {
+                if (ev.data?.type === 'claim' && ev.data.tabId !== tabId) {
+                    isSupersededTab = true;
+                    setNotice('⚠️ Akun ini aktif di tab lain — tutup salah satu tab agar tidak bentrok.');
+                }
+            };
+        }
+
         // Sequential sync loop (260ms) with zero unnecessary React re-renders
         let syncDisposed = false;
         let syncTimer = null;
         async function runSync() {
-            if (syncDisposed) return;
+            if (syncDisposed || isSupersededTab) return;
             const rm = getRoomOfCoord(localActor.x, localActor.z);
             const spk = canLocalSpeak();
             const isPub = Boolean(sfuClientRef.current?.isPublished());
@@ -917,7 +932,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             } catch {
                 // ignore transient network errors
             } finally {
-                if (!syncDisposed) {
+                if (!syncDisposed && !isSupersededTab) {
                     syncTimer = setTimeout(runSync, 260);
                 }
             }
@@ -1231,6 +1246,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         return () => {
             cancelAnimationFrame(rafId);
             syncDisposed = true;
+            bc?.close();
             if (syncTimer) clearTimeout(syncTimer);
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('keyup', onKeyUp);
