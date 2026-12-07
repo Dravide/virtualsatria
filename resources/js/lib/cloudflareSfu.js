@@ -62,7 +62,14 @@ export class CloudflareSfuAudioClient {
             body: JSON.stringify({}),
         });
         if (!res.ok) {
-            this.onStatusChange?.({ micError: `SFU session error (${res.status})` });
+            let errMsg = `SFU session error (${res.status})`;
+            try {
+                const errData = await res.json();
+                if (errData?.message) errMsg = `${errMsg}: ${errData.message}`;
+            } catch {
+                // ignore non-json error body
+            }
+            this.onStatusChange?.({ micError: errMsg });
             return null;
         }
         const data = await res.json();

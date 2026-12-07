@@ -20,14 +20,7 @@ class CloudflareSfuController extends Controller
             'sessionDescription' => ['nullable', 'array'],
         ]);
 
-        try {
-            return response()->json($this->realtime->createSession($payload));
-        } catch (RequestException $e) {
-            return response()->json([
-                'message' => $e->response?->json('errorDescription') ?? $e->getMessage(),
-                'cloudflare' => $e->response?->json(),
-            ], $e->response?->status() ?? 502);
-        }
+        return $this->proxy(fn () => $this->realtime->createSession($payload));
     }
 
     public function addTracks(Request $request, string $sessionId): JsonResponse
@@ -37,14 +30,7 @@ class CloudflareSfuController extends Controller
             'tracks' => ['required', 'array'],
         ]);
 
-        try {
-            return response()->json($this->realtime->addTracks($sessionId, $payload));
-        } catch (RequestException $e) {
-            return response()->json([
-                'message' => $e->response?->json('errorDescription') ?? $e->getMessage(),
-                'cloudflare' => $e->response?->json(),
-            ], $e->response?->status() ?? 502);
-        }
+        return $this->proxy(fn () => $this->realtime->addTracks($sessionId, $payload));
     }
 
     public function renegotiate(Request $request, string $sessionId): JsonResponse
@@ -53,14 +39,7 @@ class CloudflareSfuController extends Controller
             'sessionDescription' => ['required', 'array'],
         ]);
 
-        try {
-            return response()->json($this->realtime->renegotiate($sessionId, $payload));
-        } catch (RequestException $e) {
-            return response()->json([
-                'message' => $e->response?->json('errorDescription') ?? $e->getMessage(),
-                'cloudflare' => $e->response?->json(),
-            ], $e->response?->status() ?? 502);
-        }
+        return $this->proxy(fn () => $this->realtime->renegotiate($sessionId, $payload));
     }
 
     public function closeTracks(Request $request, string $sessionId): JsonResponse
@@ -71,13 +50,29 @@ class CloudflareSfuController extends Controller
             'force' => ['nullable', 'boolean'],
         ]);
 
+        return $this->proxy(fn () => $this->realtime->closeTracks($sessionId, $payload));
+    }
+
+    /**
+     * @param  callable(): array<string, mixed>  $callback
+     */
+    private function proxy(callable $callback): JsonResponse
+    {
         try {
-            return response()->json($this->realtime->closeTracks($sessionId, $payload));
+            return response()->json($callback());
         } catch (RequestException $e) {
+            report($e);
+
             return response()->json([
                 'message' => $e->response?->json('errorDescription') ?? $e->getMessage(),
                 'cloudflare' => $e->response?->json(),
             ], $e->response?->status() ?? 502);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 502);
         }
     }
 }
