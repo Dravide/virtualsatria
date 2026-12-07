@@ -122,6 +122,30 @@ class SpaceController extends Controller
         ]);
     }
 
+    public function sendChat(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'message' => ['required', 'string', 'max:140'],
+        ]);
+
+        $message = trim($validated['message']);
+        $expiresAt = now()->addSeconds(7);
+
+        SpacePresence::query()->updateOrCreate(
+            ['user_id' => $request->user()->id],
+            [
+                'chat_message' => $message,
+                'chat_expires_at' => $expiresAt,
+                'last_seen_at' => now(),
+            ]
+        );
+
+        return response()->json([
+            'chat_message' => $message,
+            'chat_expires_at' => $expiresAt->toIso8601String(),
+        ]);
+    }
+
     /**
      * @return array<string, array<string, mixed>>
      */
@@ -166,6 +190,7 @@ class SpaceController extends Controller
                 'mic_on' => $p->mic_on,
                 'mic_allowed' => $p->mic_allowed,
                 'hand_raised' => $p->hand_raised,
+                'chat_message' => ($p->chat_expires_at && $p->chat_expires_at->isFuture()) ? $p->chat_message : null,
                 'sfu_session_id' => $p->sfu_session_id,
                 'sfu_track_name' => $p->sfu_track_name,
             ])

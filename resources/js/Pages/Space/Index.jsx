@@ -84,7 +84,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     const [autoplayBlocked, setAutoplayBlocked] = useState(false);
     const [speakerMode, setSpeakerMode] = useState('loudspeaker');
     const [speakerMenuOpen, setSpeakerMenuOpen] = useState(false);
+    const [chatOpen, setChatOpen] = useState(false);
+    const [chatInput, setChatInput] = useState('');
     const [notice, setNotice] = useState(null);
+    const chatInputRef = useRef(null);
 
     const [uiState, setUiState] = useState({
         room: isGuruOrAdmin ? 'kelas' : 'yard',
@@ -507,6 +510,36 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             scene.add(trunk, leaves);
         });
 
+        function createLabelWrap(isMe) {
+            const wrap = document.createElement('div');
+            wrap.className = 'char-wrap';
+
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble';
+            bubble.style.display = 'none';
+
+            const namePill = document.createElement('div');
+            namePill.className = isMe ? 'char-label me' : 'char-label';
+
+            wrap.appendChild(bubble);
+            wrap.appendChild(namePill);
+            labelsLayer.appendChild(wrap);
+            return { wrap, bubble, namePill, lastName: '', lastChat: '' };
+        }
+
+        function setLabelData(lbl, nameText, chatText) {
+            if (lbl.lastName !== nameText) {
+                lbl.lastName = nameText;
+                lbl.namePill.textContent = nameText;
+            }
+            const cleanChat = chatText || '';
+            if (lbl.lastChat !== cleanChat) {
+                lbl.lastChat = cleanChat;
+                lbl.bubble.textContent = cleanChat;
+                lbl.bubble.style.display = cleanChat ? 'block' : 'none';
+            }
+        }
+
         const spawnOffsetX = ((meUser.id % 5) - 2) * 0.9;
         const localActor = {
             user_id: meUser.id,
@@ -525,13 +558,13 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             userMutedOpen: false,
             lastRoom: isGuruOrAdmin ? 'kelas' : 'yard',
             handRaised: false,
+            chatMessage: '',
+            chatExpiresAt: 0,
             walkPhase: 0,
             mesh: createSchoolAvatar({ role: meUser.role, accentColor: meUser.avatar_color || '#FF85BB' }),
-            labelEl: document.createElement('div'),
+            lbl: createLabelWrap(true),
         };
         scene.add(localActor.mesh);
-        localActor.labelEl.className = 'char-label me';
-        labelsLayer.appendChild(localActor.labelEl);
 
         const remoteActors = new Map();
 
@@ -707,6 +740,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 if (rm === 'media' || localActor.x > 0) return 'media';
                 return 'kelas';
             },
+            showLocalChat(text) {
+                localActor.chatMessage = text;
+                localActor.chatExpiresAt = Date.now() + 7000;
+            },
         };
 
         // Joystick
@@ -798,6 +835,8 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         // Keyboard
         const keys = {};
         const onKeyDown = (e) => {
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
             const k = e.key.toLowerCase();
             keys[k] = true;
@@ -1097,22 +1136,18 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const w = container.clientWidth;
             const h = container.clientHeight;
             proj.set(localActor.x, localActor.seatId ? 2.05 : 2.15, localActor.z).project(camera);
-            localActor.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
-            localActor.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-            localActor.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+            localActor.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
+            localActor.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
+            localActor.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
             const localLblText = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
-            if (localActor.labelEl.textContent !== localLblText) {
-                localActor.labelEl.textContent = localLblText;
-            }
+            const activeLocalChat = localActor.chatMessage && nowMs < localActor.chatExpiresAt ? localActor.chatMessage : '';
+            setLabelData(localActor.lbl, localLblText, activeLocalChat);
 
-            // Render remote avatars with hysteresis + 5s grace period (no blink/disappear!)
+            // Render remote avatars with hysteresis + 10s grace period (no blink/disappear!)
             participantsRef.current.forEach((p) => {
                 if (p.user_id === meUser.id) return;
                 let rem = remoteActors.get(p.user_id);
                 if (!rem) {
-                    const lbl = document.createElement('div');
-                    lbl.className = 'char-label';
-                    labelsLayer.appendChild(lbl);
                     const mesh = createSchoolAvatar({ role: p.role, accentColor: p.color });
                     scene.add(mesh);
                     rem = {
@@ -1127,7 +1162,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         movingUntil: 0,
                         lastSeenAt: now,
                         mesh,
-                        labelEl: lbl,
+                        lbl: createLabelWrap(false),
                     };
                     remoteActors.set(p.user_id, rem);
                 }
@@ -1170,20 +1205,18 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 });
 
                 proj.set(rem.x, p.seat_id ? 2.05 : 2.15, rem.z).project(camera);
-                rem.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
-                rem.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-                rem.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+                rem.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
+                rem.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
+                rem.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
                 const remLblText = `${p.hand_raised ? '✋ ' : ''}${p.name}${p.mic_on ? ' 🎙️' : ''}`;
-                if (rem.labelEl.textContent !== remLblText) {
-                    rem.labelEl.textContent = remLblText;
-                }
+                setLabelData(rem.lbl, remLblText, p.chat_message || '');
             });
 
             // Only remove remote actor if unseen for > 10 seconds (prevents blink on transient poll delay)
             remoteActors.forEach((rem, uid) => {
                 if (now - rem.lastSeenAt > 10000) {
                     scene.remove(rem.mesh);
-                    rem.labelEl.remove();
+                    rem.lbl.wrap.remove();
                     remoteActors.delete(uid);
                 }
             });
@@ -1242,6 +1275,22 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         }
     }
 
+    async function handleSendChat(e) {
+        e.preventDefault();
+        const msg = chatInput.trim();
+        if (!msg) return;
+
+        apiRef.current.showLocalChat?.(msg);
+        setChatInput('');
+        setChatOpen(false);
+
+        await fetch('/space/chat', {
+            method: 'POST',
+            headers: csrfHeaders(),
+            body: JSON.stringify({ message: msg }),
+        }).catch(() => {});
+    }
+
     const myRoomMeta = ROOMS_META[uiState.room] || ROOMS_META.yard;
     const sameRoomParticipants = participantsState.filter((p) => p.room_slug === uiState.room);
     const activeSpeakers = sameRoomParticipants.filter((p) => p.user_id !== meUser.id && p.mic_on);
@@ -1256,9 +1305,43 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             <Head title="Virtual Space" />
 
             <style>{`
-                .char-label {
+                .char-wrap {
                     position: absolute;
                     transform: translate(-50%, -100%);
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    gap: 4px;
+                    pointer-events: none;
+                }
+                .chat-bubble {
+                    position: relative;
+                    max-width: 190px;
+                    background: #FFFFFF;
+                    color: #09090B;
+                    border: 1px solid #CBD5E1;
+                    border-radius: 10px;
+                    padding: 4px 9px;
+                    font-size: 11.5px;
+                    font-weight: 500;
+                    line-height: 1.3;
+                    word-break: break-word;
+                    text-align: center;
+                    box-shadow: 0 4px 12px rgba(2,26,84,0.16);
+                }
+                .chat-bubble::after {
+                    content: '';
+                    position: absolute;
+                    left: 50%;
+                    bottom: -5px;
+                    transform: translateX(-50%) rotate(45deg);
+                    width: 8px;
+                    height: 8px;
+                    background: #FFFFFF;
+                    border-right: 1px solid #CBD5E1;
+                    border-bottom: 1px solid #CBD5E1;
+                }
+                .char-label {
                     background: rgba(255, 255, 255, 0.94);
                     color: #021A54;
                     border: 1px solid #CBD5E1;
@@ -1428,6 +1511,33 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         </div>
                     )}
 
+                    {/* Floating Chat Input Bar */}
+                    {chatOpen && (
+                        <form
+                            onSubmit={handleSendChat}
+                            className={`absolute z-30 flex items-center gap-1.5 rounded-2xl border border-zinc-200 bg-white/95 p-1.5 shadow-xl backdrop-blur ${
+                                isSiswa ? 'right-2.5 bottom-28 w-[calc(100%-20px)] max-w-xs' : 'bottom-16 left-3 w-80'
+                            }`}
+                        >
+                            <input
+                                ref={chatInputRef}
+                                type="text"
+                                maxLength={140}
+                                value={chatInput}
+                                onChange={(e) => setChatInput(e.target.value)}
+                                placeholder="Ketik pesan chat..."
+                                className="h-9 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-900 focus:border-zinc-900 focus:bg-white focus:outline-none"
+                                autoFocus
+                            />
+                            <button
+                                type="submit"
+                                className="h-9 rounded-xl bg-zinc-900 px-3 text-xs font-semibold text-white cursor-pointer hover:bg-zinc-800"
+                            >
+                                Kirim
+                            </button>
+                        </form>
+                    )}
+
                     {/* Controls Dock (Icon-only floating for Siswa, full labeled bar for Guru) */}
                     <div
                         className={
@@ -1470,6 +1580,21 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                         {speakerMode === 'loudspeaker' ? 'Loudspeaker' : speakerMode === 'normal' ? 'Earphone' : 'Mute'}
                                     </span>
                                 )}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setChatOpen((v) => !v);
+                                    setSpeakerMenuOpen(false);
+                                }}
+                                title="Kirim Chat (muncul di atas kepala)"
+                                className={`inline-flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer ${
+                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5'
+                                } ${chatOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'}`}
+                            >
+                                <span>💬</span>
+                                {!isSiswa && <span className="ml-1">Chat</span>}
                             </button>
 
                             {isSiswa && (
@@ -1531,6 +1656,21 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             <button type="button" onClick={() => apiRef.current.teleport?.('media')} title="Ruang Media (20 Kursi)" className={`inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white cursor-pointer ${isSiswa ? 'h-9 w-9 text-base' : 'px-2.5 py-1.5 text-xs font-semibold'}`}>
                                 🎬{!isSiswa && ' Media'}
                             </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setChatOpen((v) => !v);
+                                    setSpeakerMenuOpen(false);
+                                }}
+                                title="Kirim Chat (muncul di atas kepala)"
+                                className={`inline-flex items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer ${
+                                    isSiswa ? 'h-9 w-9 text-base' : 'px-3 py-1.5'
+                                } ${chatOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'}`}
+                            >
+                                <span>💬</span>
+                                {!isSiswa && <span className="ml-1">Chat</span>}
+                            </button>
+
                             {isSiswa && (
                                 <button
                                     type="button"

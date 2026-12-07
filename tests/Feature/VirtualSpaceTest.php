@@ -135,6 +135,11 @@ it('syncs participant coordinates and creates sfu session', function (): void {
         ->assertJsonPath('rooms.meja-1.capacity', 2);
 
     $this->actingAs($siswa)
+        ->post('/space/chat', ['message' => 'Halo teman-teman!'])
+        ->assertOk()
+        ->assertJsonPath('chat_message', 'Halo teman-teman!');
+
+    $this->actingAs($siswa)
         ->post('/space/sync', [
             'room_slug' => 'meja-1',
             'x' => 8.75,
@@ -144,7 +149,8 @@ it('syncs participant coordinates and creates sfu session', function (): void {
             'mic_on' => true,
             'hand_raised' => false,
         ])
-        ->assertOk();
+        ->assertOk()
+        ->assertJsonPath('participants.0.chat_message', 'Halo teman-teman!');
 
     config()->set('services.cloudflare_realtime.app_id', 'test-app-id');
     config()->set('services.cloudflare_realtime.app_secret', 'test-secret');

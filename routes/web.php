@@ -37,6 +37,7 @@ Route::middleware(['auth', 'role:admin'])
 Route::middleware(['auth', 'role:admin,guru,siswa'])->group(function () {
     Route::get('/space', [SpaceController::class, 'index'])->name('space.index');
     Route::post('/space/sync', [SpaceController::class, 'sync'])->name('space.sync');
+    Route::post('/space/chat', [SpaceController::class, 'sendChat'])->name('space.chat');
     Route::post('/space/rooms/{room:slug}/toggle-door', [SpaceController::class, 'toggleDoor'])->name('space.rooms.toggle-door');
     Route::post('/space/students/{user}/toggle-mic', [SpaceController::class, 'toggleStudentMic'])->name('space.students.toggle-mic');
 
