@@ -3,6 +3,7 @@
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
@@ -115,12 +116,33 @@ it('syncs participant coordinates and creates sfu session', function (): void {
         ->assertJsonPath('rooms.media.capacity', 20)
         ->assertJsonPath('rooms.kelas.capacity', 40);
 
+    config()->set('services.cloudflare_realtime.app_id', 'test-app-id');
+    config()->set('services.cloudflare_realtime.app_secret', 'test-secret');
+
     Http::fake([
-        'https://rtc.live.cloudflare.com/*' => Http::response(['sessionId' => 'cf-test-session-123'], 200),
+        'https://rtc.live.cloudflare.com/*' => Http::response(['sessionId' => 'cf-test-session-123'], 201),
     ]);
 
     $this->actingAs($siswa)
         ->post('/space/sfu/sessions', [])
         ->assertOk()
-        ->assertJsonStructure(['sessionId']);
+        ->assertJsonPath('sessionId', 'cf-test-session-123');
+
+    $rawSdp = "v=0\r\na=sendonly\r\n";
+    $this->actingAs($siswa)
+        ->post('/space/sfu/sessions/cf-test-session-123/tracks', [
+            'sessionDescription' => ['type' => 'offer', 'sdp' => $rawSdp],
+            'tracks' => [['location' => 'local', 'mid' => '0', 'trackName' => 'mic-1']],
+        ])
+        ->assertOk();
+
+    Http::assertSent(function (Request $request): bool {
+        if (! str_ends_with($request->url(), '/tracks/new')) {
+            return false;
+        }
+
+        $sdp = $request->data()['sessionDescription']['sdp'] ?? '';
+
+        return str_ends_with($sdp, "\r\n");
+    });
 });

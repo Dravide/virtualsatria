@@ -26,13 +26,26 @@ class CloudflareRealtimeService
             ];
         }
 
-        $client = $this->client();
+        $payload = $this->normalizeSdp($payload);
 
-        $response = $payload === []
-            ? $client->withBody('{}', 'application/json')->post('/sessions/new')
-            : $client->post('/sessions/new', $payload);
+        if ($payload === []) {
+            $baseUrl = rtrim((string) config('services.cloudflare_realtime.base_url'), '/');
+            $appId = (string) config('services.cloudflare_realtime.app_id');
+            $appSecret = (string) config('services.cloudflare_realtime.app_secret');
 
-        return $response->throw()->json();
+            return Http::baseUrl("{$baseUrl}/apps/{$appId}")
+                ->withToken($appSecret)
+                ->acceptJson()
+                ->timeout(10)
+                ->send('POST', '/sessions/new')
+                ->throw()
+                ->json();
+        }
+
+        return $this->client()
+            ->post('/sessions/new', $payload)
+            ->throw()
+            ->json();
     }
 
     /**
@@ -50,7 +63,7 @@ class CloudflareRealtimeService
         }
 
         return $this->client()
-            ->post("/sessions/{$sessionId}/tracks/new", $payload)
+            ->post("/sessions/{$sessionId}/tracks/new", $this->normalizeSdp($payload))
             ->throw()
             ->json();
     }
@@ -66,7 +79,7 @@ class CloudflareRealtimeService
         }
 
         return $this->client()
-            ->put("/sessions/{$sessionId}/renegotiate", $payload)
+            ->put("/sessions/{$sessionId}/renegotiate", $this->normalizeSdp($payload))
             ->throw()
             ->json();
     }
@@ -82,9 +95,25 @@ class CloudflareRealtimeService
         }
 
         return $this->client()
-            ->put("/sessions/{$sessionId}/tracks/close", $payload)
+            ->put("/sessions/{$sessionId}/tracks/close", $this->normalizeSdp($payload))
             ->throw()
             ->json();
+    }
+
+    /**
+     * RFC 4566 requires every SDP line (including the last) to end with CRLF (\r\n).
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function normalizeSdp(array $payload): array
+    {
+        if (isset($payload['sessionDescription']['sdp']) && is_string($payload['sessionDescription']['sdp'])) {
+            $sdp = str_replace(["\r\n", "\n", "\r"], "\r\n", trim($payload['sessionDescription']['sdp']));
+            $payload['sessionDescription']['sdp'] = $sdp."\r\n";
+        }
+
+        return $payload;
     }
 
     private function client(): PendingRequest

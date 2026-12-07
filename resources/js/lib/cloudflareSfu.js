@@ -7,6 +7,28 @@ function csrfHeaders() {
     };
 }
 
+function waitForIceConnected(pc, timeoutMs = 6000) {
+    if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+            pc.removeEventListener('iceconnectionstatechange', onChange);
+            resolve();
+        }, timeoutMs);
+
+        function onChange() {
+            if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+                clearTimeout(timer);
+                pc.removeEventListener('iceconnectionstatechange', onChange);
+                resolve();
+            }
+        }
+
+        pc.addEventListener('iceconnectionstatechange', onChange);
+    });
+}
+
 export class CloudflareSfuAudioClient {
     constructor({ userId, onStatusChange }) {
         this.userId = userId;
@@ -56,76 +78,10 @@ export class CloudflareSfuAudioClient {
     }
 
     async init() {
-        this.pc = new RTCPeerConnection({
-            iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }],
-            bundlePolicy: 'max-bundle',
-        });
-
-        this.audioContainer = document.createElement('div');
-        this.audioContainer.style.display = 'none';
-        document.body.appendChild(this.audioContainer);
-
-        window.addEventListener('pointerdown', this.unlockAudio, { passive: true });
-        window.addEventListener('keydown', this.unlockAudio, { passive: true });
-
-        this.pc.ontrack = (event) => {
-            const stream = event.streams?.[0] || new MediaStream([event.track]);
-            const audio = document.createElement('audio');
-            audio.autoplay = true;
-            audio.playsInline = true;
-            audio.muted = false;
-            audio.volume = 1;
-            audio.srcObject = stream;
-            this.audioContainer?.appendChild(audio);
-
-            audio.play().catch(() => {
-                this.autoplayBlocked = true;
-                this.onStatusChange?.({ autoplayBlocked: true });
-            });
-
-            const mid = event.transceiver?.mid;
-            if (mid) {
-                for (const entry of this.subscribed.values()) {
-                    if (entry.mid === mid) {
-                        entry.audioEl = audio;
-                    }
-                }
-            }
-        };
-
-        // Cloudflare Realtime /sessions/new expects a sendonly (or sendrecv) track in the initial offer SDP.
-        // Use a silent AudioContext track so Siswa without mic permission can still open a session.
-        let dummyTrack = null;
-        try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) {
-                const ctx = new AudioCtx();
-                const dest = ctx.createMediaStreamDestination();
-                dummyTrack = dest.stream.getAudioTracks()[0] || null;
-                this.dummyCtx = ctx;
-            }
-        } catch {
-            // fallback below
-        }
-
-        if (dummyTrack) {
-            this.pc.addTransceiver(dummyTrack, { direction: 'sendonly' });
-        } else {
-            this.pc.addTransceiver('audio', { direction: 'sendonly' });
-        }
-
-        const initOffer = await this.pc.createOffer();
-        await this.pc.setLocalDescription(initOffer);
-
         const res = await fetch('/space/sfu/sessions', {
             method: 'POST',
             headers: csrfHeaders(),
-            body: JSON.stringify({
-                sessionDescription: {
-                    type: initOffer.type,
-                    sdp: initOffer.sdp,
-                },
-            }),
+            body: JSON.stringify({}),
         });
         if (!res.ok) {
             let errMsg = `SFU session error (${res.status})`;
@@ -138,15 +94,48 @@ export class CloudflareSfuAudioClient {
             this.onStatusChange?.({ micError: errMsg });
             return null;
         }
+
         const data = await res.json();
         this.sessionId = data.sessionId;
         this.simulated = Boolean(data.simulated);
 
-        if (this.simulated) {
-            this.pc.close();
-            this.pc = null;
-        } else if (data.sessionDescription) {
-            await this.pc.setRemoteDescription(data.sessionDescription);
+        if (!this.simulated) {
+            this.pc = new RTCPeerConnection({
+                iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }],
+                bundlePolicy: 'max-bundle',
+            });
+
+            this.audioContainer = document.createElement('div');
+            this.audioContainer.style.display = 'none';
+            document.body.appendChild(this.audioContainer);
+
+            window.addEventListener('pointerdown', this.unlockAudio, { passive: true });
+            window.addEventListener('keydown', this.unlockAudio, { passive: true });
+
+            this.pc.ontrack = (event) => {
+                const stream = event.streams?.[0] || new MediaStream([event.track]);
+                const audio = document.createElement('audio');
+                audio.autoplay = true;
+                audio.playsInline = true;
+                audio.muted = false;
+                audio.volume = 1;
+                audio.srcObject = stream;
+                this.audioContainer?.appendChild(audio);
+
+                audio.play().catch(() => {
+                    this.autoplayBlocked = true;
+                    this.onStatusChange?.({ autoplayBlocked: true });
+                });
+
+                const mid = event.transceiver?.mid;
+                if (mid) {
+                    for (const entry of this.subscribed.values()) {
+                        if (entry.mid === mid) {
+                            entry.audioEl = audio;
+                        }
+                    }
+                }
+            };
         }
 
         this.onStatusChange?.({
@@ -214,18 +203,28 @@ export class CloudflareSfuAudioClient {
                     });
 
                     if (!res.ok) {
-                        this.onStatusChange?.({ micError: `Gagal publish mic (${res.status})` });
+                        let msg = `Gagal publish mic (${res.status})`;
+                        try {
+                            const errData = await res.json();
+                            if (errData?.message) msg = `${msg}: ${errData.message}`;
+                        } catch {}
+                        this.onStatusChange?.({ micError: msg });
                         return;
                     }
 
                     const data = await res.json();
                     if (data.sessionDescription) {
-                        await this.pc.setRemoteDescription(data.sessionDescription);
+                        await this.pc.setRemoteDescription(new RTCSessionDescription(data.sessionDescription));
                     }
+
+                    // Wait until ICE is connected and initial RTP packets reach Cloudflare SFU
+                    await waitForIceConnected(this.pc);
+                    await new Promise((r) => setTimeout(r, 300));
+
                     this.published = true;
                     this.onStatusChange?.({ micError: null });
                 }
-            } catch (err) {
+            } catch {
                 this.onStatusChange?.({
                     micError: 'Izin mikrofon ditolak atau perangkat tidak ditemukan.',
                 });
@@ -300,7 +299,7 @@ export class CloudflareSfuAudioClient {
             });
 
             if (data.requiresImmediateRenegotiation && data.sessionDescription) {
-                await this.pc.setRemoteDescription(data.sessionDescription);
+                await this.pc.setRemoteDescription(new RTCSessionDescription(data.sessionDescription));
                 const answer = await this.pc.createAnswer();
                 await this.pc.setLocalDescription(answer);
 
@@ -319,7 +318,6 @@ export class CloudflareSfuAudioClient {
         window.removeEventListener('pointerdown', this.unlockAudio);
         window.removeEventListener('keydown', this.unlockAudio);
         this.localStream?.getTracks().forEach((t) => t.stop());
-        this.dummyCtx?.close().catch(() => {});
         this.subscribed.forEach((entry) => entry.audioEl?.remove());
         this.subscribed.clear();
         this.audioContainer?.remove();
