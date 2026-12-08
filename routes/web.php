@@ -36,12 +36,19 @@ Route::middleware(['auth', 'role:admin'])
         Route::post('/users/{user}/toggle-active', [DashboardController::class, 'toggleUserActive'])->name('users.toggle-active');
         Route::delete('/users/{user}', [DashboardController::class, 'destroyUser'])->name('users.destroy');
         Route::post('/rooms/{room}/toggle-lock', [DashboardController::class, 'toggleRoomLock'])->name('rooms.toggle-lock');
+        Route::post('/trophies', [DashboardController::class, 'storeTrophy'])->name('trophies.store');
+        Route::delete('/trophies/{trophy}', [DashboardController::class, 'destroyTrophy'])->name('trophies.destroy');
+        Route::post('/mading', [DashboardController::class, 'storeMading'])->name('mading.store');
+        Route::delete('/mading/{madingPost}', [DashboardController::class, 'destroyMading'])->name('mading.destroy');
     });
 
 Route::middleware(['auth', 'role:admin,guru,siswa'])->group(function () {
     Route::get('/space', [SpaceController::class, 'index'])->name('space.index');
     Route::post('/space/sync', [SpaceController::class, 'sync'])->name('space.sync');
     Route::post('/space/chat', [SpaceController::class, 'sendChat'])->name('space.chat');
+    Route::post('/space/avatar', [SpaceController::class, 'updateAvatar'])->name('space.avatar');
+    Route::post('/space/summon', [SpaceController::class, 'summon'])->name('space.summon');
+    Route::post('/space/rooms/{room:slug}/whiteboard', [SpaceController::class, 'updateWhiteboard'])->name('space.rooms.whiteboard');
     Route::post('/space/rooms/{room:slug}/toggle-door', [SpaceController::class, 'toggleDoor'])->name('space.rooms.toggle-door');
     Route::post('/space/students/{user}/toggle-mic', [SpaceController::class, 'toggleStudentMic'])->name('space.students.toggle-mic');
 

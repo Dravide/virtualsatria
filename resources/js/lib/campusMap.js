@@ -158,6 +158,7 @@ export function buildCampusMap(scene, labelsLayer) {
     const buildings = [];
     const seats = [];
     const doors = {};
+    const whiteboardMeshes = [];
     const classroomChairsToInstance = [];
     const classroomDesksToInstance = [];
     let nextSeatId = 1;
@@ -309,7 +310,9 @@ export function buildCampusMap(scene, labelsLayer) {
                 new THREE.MeshStandardMaterial({ color: '#021A54' })
             );
             board.position.set(x, 1.3, z - d / 2 + 0.3);
+            board.userData = { roomSlug: slug, roomName: name };
             scene.add(board);
+            whiteboardMeshes.push(board);
 
             for (let r = 0; r < rows; r++) {
                 for (let c = 0; c < cols; c++) {
@@ -403,6 +406,20 @@ export function buildCampusMap(scene, labelsLayer) {
     trophyShelf.position.set(31, 0.375, -14.7);
     scene.add(trophyShelf);
     wallColliders.push({ minX: 27.8, maxX: 34.2, minZ: -15.2, maxZ: -14.1 });
+
+    // Mading Digital 3D di Halaman (dekat Lapangan SATRIA & Gapura)
+    const madingStand = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 1.1, 0.18),
+        new THREE.MeshStandardMaterial({ color: '#334155' })
+    );
+    madingStand.position.set(-10, 0.55, 12.2);
+    const madingMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 1.4, 0.18),
+        new THREE.MeshStandardMaterial({ map: makeSignTexture('MADING DIGITAL', '#0F172A', '#FDE68A') })
+    );
+    madingMesh.position.set(-10, 1.75, 12.2);
+    scene.add(madingStand, madingMesh);
+    wallColliders.push({ minX: -11.4, maxX: -8.6, minZ: 11.9, maxZ: 12.5 });
 
     const goldMat = new THREE.MeshStandardMaterial({ color: '#F59E0B', metalness: 0.45, roughness: 0.25 });
     const silverMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', metalness: 0.5, roughness: 0.25 });
@@ -737,6 +754,9 @@ export function buildCampusMap(scene, labelsLayer) {
         buildings,
         seats,
         chairInst,
+        madingMesh,
+        trophyMesh: trophyShelf,
+        whiteboardMeshes,
         groundMeshes: [upperGround, lowerGround, gatePath],
         getBuildingAt,
         getRoomSlugAt,

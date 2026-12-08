@@ -27,6 +27,11 @@ const SHARED_GEO = {
     backpackPocket: new THREE.BoxGeometry(0.32, 0.2, 0.08),
     glassesBar: new THREE.BoxGeometry(0.38, 0.03, 0.04),
     glassesLens: new THREE.BoxGeometry(0.13, 0.1, 0.04),
+    hijabWrap: new THREE.BoxGeometry(0.62, 0.56, 0.56),
+    hijabDrape: new THREE.BoxGeometry(0.62, 0.22, 0.44),
+    capCrown: new THREE.BoxGeometry(0.56, 0.16, 0.52),
+    capVisor: new THREE.BoxGeometry(0.5, 0.05, 0.24),
+    peci: new THREE.BoxGeometry(0.52, 0.18, 0.48),
 };
 
 const SHARED_MAT = {
@@ -50,7 +55,7 @@ const SHARED_MAT = {
  * Creates a stylized 3D Indonesian SMP Student (Putih-Biru uniform + backpack)
  * or Teacher (Batik/Khaki + slacks + glasses) with articulated limbs.
  */
-export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor = '#FF85BB' }) {
+export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor = '#FF85BB', accessory = 'none' }) {
     const isTeacher = role === 'guru' || role === 'admin';
     const isFemale = gender === 'P';
     const root = new THREE.Group();
@@ -121,12 +126,12 @@ export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor =
     torso.castShadow = true;
     bodyRoot.add(torso);
 
+    let packMat = null;
     if (isTeacher) {
         const batikStripe = new THREE.Mesh(SHARED_GEO.tie, SHARED_MAT.guruAccent);
         batikStripe.position.set(0, 0.98, 0.185);
         bodyRoot.add(batikStripe);
     } else {
-        // SMP Collar, Navy Tie, OSIS Pocket Badge, and Colored Backpack
         const collar = new THREE.Mesh(SHARED_GEO.collar, SHARED_MAT.smpWhite);
         collar.position.set(0, 1.24, 0.01);
         const tie = new THREE.Mesh(SHARED_GEO.tie, SHARED_MAT.smpNavy);
@@ -134,7 +139,7 @@ export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor =
         const badge = new THREE.Mesh(SHARED_GEO.badge, SHARED_MAT.osisGold);
         badge.position.set(0.15, 1.06, 0.18);
 
-        const packMat = new THREE.MeshStandardMaterial({
+        packMat = new THREE.MeshStandardMaterial({
             color: accentColor || '#3B82F6',
             roughness: 0.6,
         });
@@ -218,6 +223,29 @@ export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor =
         headGroup.add(gBar, gL, gR);
     }
 
+    // Accessories: Hijab (SMP White), Topi OSIS (Navy/White), Peci (Black)
+    const hijabGroup = new THREE.Group();
+    const hijabWrap = new THREE.Mesh(SHARED_GEO.hijabWrap, SHARED_MAT.smpWhite);
+    hijabWrap.position.set(0, 0.04, -0.05);
+    const hijabDrape = new THREE.Mesh(SHARED_GEO.hijabDrape, SHARED_MAT.smpWhite);
+    hijabDrape.position.set(0, -0.22, 0.02);
+    hijabGroup.add(hijabWrap, hijabDrape);
+    hijabGroup.visible = accessory === 'hijab';
+
+    const topiGroup = new THREE.Group();
+    const capCrown = new THREE.Mesh(SHARED_GEO.capCrown, SHARED_MAT.smpNavy);
+    capCrown.position.set(0, 0.28, 0);
+    const capVisor = new THREE.Mesh(SHARED_GEO.capVisor, SHARED_MAT.smpNavy);
+    capVisor.position.set(0, 0.22, 0.3);
+    topiGroup.add(capCrown, capVisor);
+    topiGroup.visible = accessory === 'topi';
+
+    const peciMesh = new THREE.Mesh(SHARED_GEO.peci, SHARED_MAT.beltDark);
+    peciMesh.position.set(0, 0.28, 0);
+    peciMesh.visible = accessory === 'peci';
+
+    headGroup.add(hijabGroup, topiGroup, peciMesh);
+
     bodyRoot.add(headGroup);
 
     root.userData = {
@@ -227,6 +255,12 @@ export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor =
         legR,
         armL,
         armR,
+        packMat,
+        hijabGroup,
+        topiGroup,
+        peciMesh,
+        accessory,
+        accentColor,
     };
 
     // Prevent Three.js frustum culling from hiding articulated avatar parts near screen edges
@@ -237,6 +271,21 @@ export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor =
     });
 
     return root;
+}
+
+export function updateSchoolAvatarAppearance(mesh, { accessory, accentColor }) {
+    const u = mesh.userData;
+    if (!u) return;
+    if (accessory !== undefined && u.accessory !== accessory) {
+        u.accessory = accessory;
+        if (u.hijabGroup) u.hijabGroup.visible = accessory === 'hijab';
+        if (u.topiGroup) u.topiGroup.visible = accessory === 'topi';
+        if (u.peciMesh) u.peciMesh.visible = accessory === 'peci';
+    }
+    if (accentColor && u.packMat && u.accentColor !== accentColor) {
+        u.accentColor = accentColor;
+        u.packMat.color.set(accentColor);
+    }
 }
 
 /**

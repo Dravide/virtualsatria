@@ -26,6 +26,8 @@ class SpacePresence extends Model
         'hand_raised',
         'chat_message',
         'chat_expires_at',
+        'emoji_reaction',
+        'emoji_expires_at',
         'sfu_session_id',
         'sfu_track_name',
         'last_seen_at',
@@ -45,6 +47,7 @@ class SpacePresence extends Model
             'mic_allowed' => 'boolean',
             'hand_raised' => 'boolean',
             'chat_expires_at' => 'datetime',
+            'emoji_expires_at' => 'datetime',
             'last_seen_at' => 'datetime',
         ];
     }

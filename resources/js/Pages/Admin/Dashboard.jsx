@@ -7,11 +7,13 @@ import {
     FileSpreadsheet,
     LayoutDashboard,
     LogOut,
+    Newspaper,
     Plus,
     Power,
     Rocket,
     Search,
     Trash2,
+    Trophy,
     Upload,
     Users,
 } from 'lucide-react';
@@ -22,9 +24,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 
-export default function Dashboard({ stats, rooms, users }) {
+export default function Dashboard({ stats, rooms, users, trophies = [], madingPosts = [] }) {
     const { auth, flash } = usePage().props;
-    const [activeMenu, setActiveMenu] = useState('overview'); // 'overview' | 'rooms' | 'users' | 'import'
+    const [activeMenu, setActiveMenu] = useState('overview'); // 'overview' | 'rooms' | 'users' | 'import' | 'trophies' | 'mading'
     const [showCreateUser, setShowCreateUser] = useState(false);
 
     // Search & Filters
@@ -46,6 +48,19 @@ export default function Dashboard({ stats, rooms, users }) {
 
     const importForm = useForm({
         file: null,
+    });
+
+    const trophyForm = useForm({
+        title: '',
+        rank: 'Juara 1',
+        level: 'Kabupaten Cianjur',
+        year: 2025,
+        description: '',
+    });
+
+    const madingForm = useForm({
+        title: '',
+        content: '',
     });
 
     function handleCreateUser(e) {
@@ -118,6 +133,8 @@ export default function Dashboard({ stats, rooms, users }) {
         { id: 'rooms', label: 'Ruangan Virtual', icon: Building2, badge: rooms.length },
         { id: 'users', label: 'Pengguna', icon: Users, badge: stats.pending_activations > 0 ? `${stats.pending_activations} baru` : null },
         { id: 'import', label: 'Import Excel', icon: FileSpreadsheet },
+        { id: 'trophies', label: 'Piala PASSUS', icon: Trophy, badge: trophies.length },
+        { id: 'mading', label: 'Mading Digital', icon: Newspaper, badge: madingPosts.length },
     ];
 
     return (
@@ -616,6 +633,167 @@ export default function Dashboard({ stats, rooms, users }) {
                                 )}
                             </CardContent>
                         </Card>
+                    )}
+
+                    {/* TAB 5: PIALA PASSUS */}
+                    {activeMenu === 'trophies' && (
+                        <div className="space-y-4">
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="flex items-center gap-2">
+                                        <Trophy className="h-4 w-4 text-amber-500" />
+                                        Tambah Piala Prestasi (Ruang PASSUS)
+                                    </CardTitle>
+                                    <CardDescription>
+                                        Data ini langsung muncul saat siswa/guru mengetuk rak piala di Ruang PASSUS 3D.
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            trophyForm.post('/admin/trophies', { onSuccess: () => trophyForm.reset('title', 'description') });
+                                        }}
+                                        className="grid gap-3 sm:grid-cols-5"
+                                    >
+                                        <Input
+                                            placeholder="Nama Lomba / Kejuaraan"
+                                            value={trophyForm.data.title}
+                                            onChange={(e) => trophyForm.setData('title', e.target.value)}
+                                            className="sm:col-span-2"
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Juara (misal: Juara 1)"
+                                            value={trophyForm.data.rank}
+                                            onChange={(e) => trophyForm.setData('rank', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Tingkat (Kabupaten/Provinsi)"
+                                            value={trophyForm.data.level}
+                                            onChange={(e) => trophyForm.setData('level', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            type="number"
+                                            placeholder="Tahun"
+                                            value={trophyForm.data.year}
+                                            onChange={(e) => trophyForm.setData('year', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Keterangan singkat (opsional)"
+                                            value={trophyForm.data.description}
+                                            onChange={(e) => trophyForm.setData('description', e.target.value)}
+                                            className="sm:col-span-4"
+                                        />
+                                        <Button type="submit" disabled={trophyForm.processing}>
+                                            <Plus className="h-3.5 w-3.5" />
+                                            Simpan Piala
+                                        </Button>
+                                    </form>
+                                </CardContent>
+                            </Card>
+
+                            <Card>
+                                <CardContent className="p-0">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow>
+                                                <TableHead>Tahun</TableHead>
+                                                <TableHead>Kejuaraan</TableHead>
+                                                <TableHead>Juara</TableHead>
+                                                <TableHead>Tingkat</TableHead>
+                                                <TableHead className="text-right">Aksi</TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {trophies.map((t) => (
+                                                <TableRow key={t.id}>
+                                                    <TableCell className="font-semibold">{t.year}</TableCell>
+                                                    <TableCell>
+                                                        <div className="font-medium">{t.title}</div>
+                                                        {t.description && <div className="text-xs text-zinc-500">{t.description}</div>}
+                                                    </TableCell>
+                                                    <TableCell><Badge variant="pink">{t.rank}</Badge></TableCell>
+                                                    <TableCell className="text-xs text-zinc-600">{t.level}</TableCell>
+                                                    <TableCell className="text-right">
+                                                        <Button variant="ghost" size="icon" onClick={() => router.delete(`/admin/trophies/${t.id}`)}>
+                                                            <Trash2 className="h-4 w-4 text-red-600" />
+                                                        </Button>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
+                                </CardContent>
+                            </Card>
+                        </div>
+                    )}
+
+                    {/* TAB 6: MADING DIGITAL */}
+                    {activeMenu === 'mading' && (
+                        <div className="space-y-4">
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="flex items-center gap-2">
+                                        <Newspaper className="h-4 w-4" />
+                                        Tulis Pengumuman Mading Digital
+                                    </CardTitle>
+                                    <CardDescription>
+                                        Tampil pada papan Mading Digital 3D di dekat Lapangan SATRIA &amp; Gapura.
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            madingForm.post('/admin/mading', { onSuccess: () => madingForm.reset() });
+                                        }}
+                                        className="space-y-3"
+                                    >
+                                        <Input
+                                            placeholder="Judul pengumuman..."
+                                            value={madingForm.data.title}
+                                            onChange={(e) => madingForm.setData('title', e.target.value)}
+                                            required
+                                        />
+                                        <textarea
+                                            rows={3}
+                                            placeholder="Isi pengumuman sekolah..."
+                                            value={madingForm.data.content}
+                                            onChange={(e) => madingForm.setData('content', e.target.value)}
+                                            className="w-full rounded-md border border-zinc-200 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-950"
+                                            required
+                                        />
+                                        <Button type="submit" disabled={madingForm.processing}>
+                                            <Plus className="h-3.5 w-3.5" />
+                                            Publikasikan ke Mading
+                                        </Button>
+                                    </form>
+                                </CardContent>
+                            </Card>
+
+                            <div className="grid gap-3">
+                                {madingPosts.map((post) => (
+                                    <Card key={post.id}>
+                                        <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                                            <div>
+                                                <CardTitle className="text-sm">{post.title}</CardTitle>
+                                                <CardDescription className="text-xs">Oleh {post.author_name}</CardDescription>
+                                            </div>
+                                            <Button variant="ghost" size="icon" onClick={() => router.delete(`/admin/mading/${post.id}`)}>
+                                                <Trash2 className="h-4 w-4 text-red-600" />
+                                            </Button>
+                                        </CardHeader>
+                                        <CardContent>
+                                            <p className="text-xs leading-relaxed text-zinc-700">{post.content}</p>
+                                        </CardContent>
+                                    </Card>
+                                ))}
+                            </div>
+                        </div>
                     )}
                 </main>
             </div>

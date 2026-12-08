@@ -33,6 +33,7 @@ class HandleInertiaRequests extends Middleware
                     'role' => $user->role->value,
                     'is_active' => $user->is_active,
                     'avatar_color' => $user->avatar_color,
+                    'accessory' => $user->accessory ?? 'none',
                 ] : null,
             ],
             'flash' => [

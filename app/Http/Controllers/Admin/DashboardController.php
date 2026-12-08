@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\Gender;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\MadingPost;
 use App\Models\Room;
 use App\Models\SpacePresence;
+use App\Models\Trophy;
 use App\Models\User;
 use App\Services\UserSpreadsheetImporter;
 use Illuminate\Http\RedirectResponse;
@@ -67,6 +69,8 @@ class DashboardController extends Controller
             ],
             'rooms' => $rooms,
             'users' => $users,
+            'trophies' => Trophy::query()->orderByDesc('year')->orderByDesc('id')->get(),
+            'madingPosts' => MadingPost::query()->orderByDesc('id')->get(),
         ]);
     }
 
@@ -162,5 +166,51 @@ class DashboardController extends Controller
         $room->update(['door_locked' => ! $room->door_locked]);
 
         return back()->with('success', "Status pintu {$room->name} diperbarui.");
+    }
+
+    public function storeTrophy(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:140'],
+            'rank' => ['required', 'string', 'max:60'],
+            'level' => ['required', 'string', 'max:80'],
+            'year' => ['required', 'integer', 'min:1990', 'max:2100'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        Trophy::query()->create($validated);
+
+        return back()->with('success', 'Piala prestasi PASSUS berhasil ditambahkan.');
+    }
+
+    public function destroyTrophy(Trophy $trophy): RedirectResponse
+    {
+        $trophy->delete();
+
+        return back()->with('success', 'Data piala berhasil dihapus.');
+    }
+
+    public function storeMading(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:140'],
+            'content' => ['required', 'string', 'max:2000'],
+        ]);
+
+        MadingPost::query()->create([
+            'title' => $validated['title'],
+            'content' => $validated['content'],
+            'author_name' => $request->user()->name,
+            'is_published' => true,
+        ]);
+
+        return back()->with('success', 'Pengumuman Mading Digital berhasil dipublikasikan.');
+    }
+
+    public function destroyMading(MadingPost $madingPost): RedirectResponse
+    {
+        $madingPost->delete();
+
+        return back()->with('success', 'Pengumuman Mading dihapus.');
     }
 }

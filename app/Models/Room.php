@@ -19,6 +19,7 @@ class Room extends Model
         'capacity',
         'door_locked',
         'is_active',
+        'whiteboard_content',
     ];
 
     /**

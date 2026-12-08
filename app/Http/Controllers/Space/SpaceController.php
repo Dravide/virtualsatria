@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Space;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\MadingPost;
 use App\Models\Room;
 use App\Models\SpacePresence;
+use App\Models\Trophy;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -39,6 +42,9 @@ class SpaceController extends Controller
             'participants' => $this->serializeParticipants(),
             'sfuConfigured' => filled(config('services.cloudflare_realtime.app_id')),
             'clientToken' => $clientToken,
+            'trophies' => Trophy::query()->orderByDesc('year')->orderByDesc('id')->get(),
+            'madingPosts' => MadingPost::query()->where('is_published', true)->orderByDesc('id')->get(),
+            'activeSummon' => Cache::get('space_summon'),
         ]);
     }
 
@@ -56,6 +62,7 @@ class SpaceController extends Controller
             'mic_on' => ['required', 'boolean'],
             'hand_raised' => ['required', 'boolean'],
             'chat_message' => ['nullable', 'string', 'max:140'],
+            'emoji_reaction' => ['nullable', 'string', 'max:16'],
             'sfu_session_id' => ['nullable', 'string', 'max:120'],
             'sfu_track_name' => ['nullable', 'string', 'max:120'],
         ]);
@@ -93,6 +100,11 @@ class SpaceController extends Controller
             $presence->chat_expires_at = now()->addSeconds(10);
         }
 
+        if (filled($validated['emoji_reaction'] ?? null)) {
+            $presence->emoji_reaction = trim((string) $validated['emoji_reaction']);
+            $presence->emoji_expires_at = now()->addSeconds(4);
+        }
+
         if ($user->isGuru()) {
             $presence->mic_allowed = true;
         }
@@ -102,6 +114,7 @@ class SpaceController extends Controller
         return response()->json([
             'rooms' => $this->serializeRooms(),
             'participants' => $this->serializeParticipants(),
+            'active_summon' => Cache::get('space_summon'),
         ]);
     }
 
@@ -170,6 +183,68 @@ class SpaceController extends Controller
         ]);
     }
 
+    public function updateAvatar(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'accessory' => ['required', 'string', 'in:none,hijab,topi,peci'],
+            'avatar_color' => ['required', 'string', 'max:20'],
+        ]);
+
+        $request->user()->update([
+            'accessory' => $validated['accessory'],
+            'avatar_color' => $validated['avatar_color'],
+        ]);
+
+        return response()->json([
+            'accessory' => $validated['accessory'],
+            'avatar_color' => $validated['avatar_color'],
+        ]);
+    }
+
+    public function updateWhiteboard(Request $request, Room $room): JsonResponse
+    {
+        if (! $request->user()->isGuru() && ! $request->user()->isAdmin()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'content' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $room->update([
+            'whiteboard_content' => filled($validated['content'] ?? null) ? trim((string) $validated['content']) : null,
+        ]);
+
+        return response()->json([
+            'slug' => $room->slug,
+            'whiteboard_content' => $room->whiteboard_content,
+        ]);
+    }
+
+    public function summon(Request $request): JsonResponse
+    {
+        if (! $request->user()->isGuru() && ! $request->user()->isAdmin()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'room_slug' => ['required', 'string', 'max:60', 'alpha_dash'],
+            'room_name' => ['required', 'string', 'max:100'],
+        ]);
+
+        $summon = [
+            'id' => Str::random(10),
+            'room_slug' => $validated['room_slug'],
+            'room_name' => $validated['room_name'],
+            'by' => $request->user()->name,
+            'created_at' => now()->toIso8601String(),
+        ];
+
+        Cache::put('space_summon', $summon, now()->addSeconds(30));
+
+        return response()->json(['summon' => $summon]);
+    }
+
     /**
      * @return array<string, array<string, mixed>>
      */
@@ -186,6 +261,7 @@ class SpaceController extends Controller
                     'layout_type' => $room->layout_type,
                     'capacity' => $room->capacity,
                     'door_locked' => $room->door_locked,
+                    'whiteboard_content' => $room->whiteboard_content,
                 ],
             ])
             ->all();
@@ -197,7 +273,7 @@ class SpaceController extends Controller
     private function serializeParticipants(): array
     {
         return SpacePresence::query()
-            ->with('user:id,name,gender,role,avatar_color')
+            ->with('user:id,name,gender,role,avatar_color,accessory')
             ->where('last_seen_at', '>=', now()->subMinutes(5))
             ->get()
             ->filter(fn (SpacePresence $p): bool => $p->user !== null)
@@ -207,6 +283,7 @@ class SpaceController extends Controller
                 'gender' => $p->user->gender?->value ?? 'L',
                 'role' => $p->user->role->value,
                 'color' => $p->user->avatar_color,
+                'accessory' => $p->user->accessory ?? 'none',
                 'room_slug' => $p->room_slug,
                 'x' => $p->x,
                 'z' => $p->z,
@@ -216,6 +293,7 @@ class SpaceController extends Controller
                 'mic_allowed' => $p->mic_allowed,
                 'hand_raised' => $p->hand_raised,
                 'chat_message' => ($p->chat_expires_at && $p->chat_expires_at->isFuture()) ? $p->chat_message : null,
+                'emoji_reaction' => ($p->emoji_expires_at && $p->emoji_expires_at->isFuture()) ? $p->emoji_reaction : null,
                 'sfu_session_id' => $p->sfu_session_id,
                 'sfu_track_name' => $p->sfu_track_name,
             ])

@@ -246,3 +246,100 @@ it('blocks inactive accounts at login and imports users from spreadsheet with pa
     $this->post('/login', ['username' => 'bambang_7a', 'password' => 'bambang_7a'])
         ->assertRedirect(route('space.index'));
 });
+
+it('supports avatar customization, whiteboard updates, teacher summon, emoji reactions, and admin trophies/mading', function (): void {
+    $admin = User::factory()->admin()->create();
+    $guru = User::factory()->guru()->create();
+    $siswa = User::factory()->siswa()->create();
+    $room = Room::factory()->create(['slug' => 'kelas-7a', 'name' => 'Kelas 7-A']);
+
+    // Admin creates & deletes trophy and mading post
+    $this->actingAs($admin)
+        ->post('/admin/trophies', [
+            'title' => 'Juara 1 LKBB',
+            'rank' => 'Juara 1',
+            'level' => 'Kabupaten',
+            'year' => '2026',
+            'description' => 'PASSUS SMPN 1 Cipanas',
+        ])
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('trophies', [
+        'title' => 'Juara 1 LKBB',
+        'year' => '2026',
+    ]);
+
+    $this->actingAs($admin)
+        ->post('/admin/mading', [
+            'title' => 'Upacara Senin',
+            'content' => 'Semua siswa berkumpul di Lapangan SATRIA.',
+        ])
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('mading_posts', [
+        'title' => 'Upacara Senin',
+    ]);
+
+    // Siswa updates avatar accessory & color
+    $this->actingAs($siswa)
+        ->postJson('/space/avatar', [
+            'accessory' => 'hijab',
+            'avatar_color' => '#10B981',
+        ])
+        ->assertOk()
+        ->assertJson([
+            'accessory' => 'hijab',
+            'avatar_color' => '#10B981',
+        ]);
+
+    expect($siswa->fresh()->accessory)->toBe('hijab');
+    expect($siswa->fresh()->avatar_color)->toBe('#10B981');
+
+    // Siswa cannot update whiteboard or summon
+    $this->actingAs($siswa)
+        ->postJson("/space/rooms/{$room->slug}/whiteboard", ['content' => 'Hack'])
+        ->assertForbidden();
+
+    $this->actingAs($siswa)
+        ->postJson('/space/summon', ['room_slug' => 'lapangan', 'room_name' => 'Lapangan SATRIA'])
+        ->assertForbidden();
+
+    // Guru updates whiteboard & sends summon
+    $this->actingAs($guru)
+        ->postJson("/space/rooms/{$room->slug}/whiteboard", ['content' => 'Tugas Matematika Hal. 12'])
+        ->assertOk()
+        ->assertJson([
+            'slug' => 'kelas-7a',
+            'whiteboard_content' => 'Tugas Matematika Hal. 12',
+        ]);
+
+    expect($room->fresh()->whiteboard_content)->toBe('Tugas Matematika Hal. 12');
+
+    $this->actingAs($guru)
+        ->postJson('/space/summon', [
+            'room_slug' => 'lapangan',
+            'room_name' => 'Lapangan SATRIA',
+        ])
+        ->assertOk()
+        ->assertJsonPath('summon.room_slug', 'lapangan');
+
+    // Siswa syncs with emoji reaction and receives active_summon & whiteboard content
+    $syncResponse = $this->actingAs($siswa)
+        ->postJson('/space/sync', [
+            'room_slug' => 'lapangan',
+            'x' => -34,
+            'z' => 7,
+            'rot_y' => 0,
+            'mic_on' => false,
+            'hand_raised' => false,
+            'emoji_reaction' => '👏',
+        ])
+        ->assertOk();
+
+    $syncResponse->assertJsonPath('active_summon.room_slug', 'lapangan');
+    $syncResponse->assertJsonPath('rooms.kelas-7a.whiteboard_content', 'Tugas Matematika Hal. 12');
+    $this->assertDatabaseHas('space_presences', [
+        'user_id' => $siswa->id,
+        'emoji_reaction' => '👏',
+    ]);
+});

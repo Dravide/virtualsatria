@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { buildCampusMap } from '../../lib/campusMap';
 import { CloudflareSfuAudioClient } from '../../lib/cloudflareSfu';
-import { createSchoolAvatar, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
+import { createSchoolAvatar, updateSchoolAvatarAppearance, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
 
 function csrfHeaders() {
     const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -14,7 +14,15 @@ function csrfHeaders() {
     };
 }
 
-export default function SpaceIndex({ rooms: initialRooms, participants: initialParticipants, sfuConfigured, clientToken }) {
+export default function SpaceIndex({
+    rooms: initialRooms,
+    participants: initialParticipants,
+    trophies = [],
+    madingPosts = [],
+    activeSummon: initialSummon = null,
+    sfuConfigured,
+    clientToken,
+}) {
     const { auth } = usePage().props;
     const meUser = auth.user;
     const isSiswa = meUser.role === 'siswa';
@@ -39,6 +47,18 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     const [chatInput, setChatInput] = useState('');
     const [alwaysFps, setAlwaysFps] = useState(false);
     const [notice, setNotice] = useState(null);
+    const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+    const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+    const [myAccessory, setMyAccessory] = useState(meUser.accessory || 'none');
+    const [myColor, setMyColor] = useState(meUser.avatar_color || '#FF85BB');
+    const [savingAvatar, setSavingAvatar] = useState(false);
+    const [madingModalOpen, setMadingModalOpen] = useState(false);
+    const [trophyModalOpen, setTrophyModalOpen] = useState(false);
+    const [whiteboardRoomSlug, setWhiteboardRoomSlug] = useState(null);
+    const [whiteboardDraft, setWhiteboardDraft] = useState('');
+    const [savingWhiteboard, setSavingWhiteboard] = useState(false);
+    const [activeSummon, setActiveSummon] = useState(initialSummon);
+    const [dismissedSummonId, setDismissedSummonId] = useState(null);
     const chatInputRef = useRef(null);
 
     const [uiState, setUiState] = useState({
@@ -146,6 +166,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const wrap = document.createElement('div');
             wrap.className = 'char-wrap';
 
+            const emojiEl = document.createElement('div');
+            emojiEl.className = 'emoji-float';
+            emojiEl.style.display = 'none';
+
             const bubble = document.createElement('div');
             bubble.className = 'chat-bubble';
             bubble.style.display = 'none';
@@ -153,16 +177,23 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const namePill = document.createElement('div');
             namePill.className = isMe ? 'char-label me' : 'char-label';
 
+            wrap.appendChild(emojiEl);
             wrap.appendChild(bubble);
             wrap.appendChild(namePill);
             labelsLayer.appendChild(wrap);
-            return { wrap, bubble, namePill, lastName: '', lastChat: '' };
+            return { wrap, emojiEl, bubble, namePill, lastName: '', lastChat: '', lastEmoji: '' };
         }
 
-        function setLabelData(lbl, nameText, chatText) {
+        function setLabelData(lbl, nameText, chatText, emojiText = '') {
             if (lbl.lastName !== nameText) {
                 lbl.lastName = nameText;
                 lbl.namePill.textContent = nameText;
+            }
+            const cleanEmoji = emojiText || '';
+            if (lbl.lastEmoji !== cleanEmoji) {
+                lbl.lastEmoji = cleanEmoji;
+                lbl.emojiEl.textContent = cleanEmoji;
+                lbl.emojiEl.style.display = cleanEmoji ? 'block' : 'none';
             }
             const cleanChat = chatText || '';
             if (lbl.lastChat !== cleanChat) {
@@ -197,8 +228,17 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             chatMessage: '',
             chatExpiresAt: 0,
             pendingChat: null,
+            emojiReaction: '',
+            emojiExpiresAt: 0,
+            pendingEmoji: null,
+            accessory: meUser.accessory || 'none',
             walkPhase: 0,
-            mesh: createSchoolAvatar({ role: meUser.role, gender: meUser.gender || 'L', accentColor: meUser.avatar_color || '#FF85BB' }),
+            mesh: createSchoolAvatar({
+                role: meUser.role,
+                gender: meUser.gender || 'L',
+                accentColor: meUser.avatar_color || '#FF85BB',
+                accessory: meUser.accessory || 'none',
+            }),
             lbl: createLabelWrap(true),
         };
         scene.add(localActor.mesh);
@@ -339,6 +379,16 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 localActor.chatExpiresAt = Date.now() + 10000;
                 localActor.pendingChat = text;
             },
+            showLocalEmoji(emoji) {
+                localActor.emojiReaction = emoji;
+                localActor.emojiExpiresAt = Date.now() + 4200;
+                localActor.pendingEmoji = emoji;
+            },
+            updateLocalAvatar(accessory, color) {
+                localActor.accessory = accessory;
+                localActor.color = color;
+                updateSchoolAvatarAppearance(localActor.mesh, { accessory, accentColor: color });
+            },
             onAlwaysFpsChange(enabled) {
                 if (enabled) {
                     localActor.fpsYaw = localActor.rotY;
@@ -437,6 +487,31 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
             raycaster.setFromCamera(pointer, camera);
 
+            const interactiveTargets = [campus.madingMesh, campus.trophyMesh, ...(campus.whiteboardMeshes || [])].filter(Boolean);
+            if (interactiveTargets.length > 0) {
+                const interactiveHits = raycaster.intersectObjects(interactiveTargets, true);
+                if (interactiveHits.length > 0) {
+                    let obj = interactiveHits[0].object;
+                    while (obj) {
+                        if (obj === campus.madingMesh) {
+                            setMadingModalOpen(true);
+                            return;
+                        }
+                        if (obj === campus.trophyMesh) {
+                            setTrophyModalOpen(true);
+                            return;
+                        }
+                        if (obj.userData?.roomSlug) {
+                            const slug = obj.userData.roomSlug;
+                            setWhiteboardDraft(roomsRef.current?.[slug]?.whiteboard_content || '');
+                            setWhiteboardRoomSlug(slug);
+                            return;
+                        }
+                        obj = obj.parent;
+                    }
+                }
+            }
+
             const chairHits = raycaster.intersectObject(campus.chairInst);
             if (chairHits.length > 0 && chairHits[0].instanceId !== undefined) {
                 const seat = campus.seats[chairHits[0].instanceId];
@@ -512,6 +587,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const spk = canLocalSpeak();
             const isPub = Boolean(sfuClientRef.current?.isPublished());
             const outgoingChat = localActor.pendingChat;
+            const outgoingEmoji = localActor.pendingEmoji;
             try {
                 const res = await fetch('/space/sync', {
                     method: 'POST',
@@ -526,6 +602,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         mic_on: spk && localActor.micOn,
                         hand_raised: localActor.handRaised,
                         chat_message: outgoingChat,
+                        emoji_reaction: outgoingEmoji,
                         sfu_session_id: sfuSessionRef.current,
                         sfu_track_name: spk && localActor.micOn && isPub ? `mic-${meUser.id}` : null,
                     }),
@@ -534,17 +611,23 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     if (outgoingChat && localActor.pendingChat === outgoingChat) {
                         localActor.pendingChat = null;
                     }
+                    if (outgoingEmoji && localActor.pendingEmoji === outgoingEmoji) {
+                        localActor.pendingEmoji = null;
+                    }
                     const data = await res.json();
                     if (data?.superseded) {
                         isSupersededTab = true;
                         setNotice('⚠️ Akun ini aktif di perangkat/tab lain.');
                         return;
                     }
+                    setActiveSummon(data?.active_summon || null);
                     if (data?.rooms) {
                         roomsRef.current = data.rooms;
                         setRoomsState((prev) => {
                             const changed = Object.keys(data.rooms).some(
-                                (k) => prev?.[k]?.door_locked !== data.rooms[k]?.door_locked
+                                (k) =>
+                                    prev?.[k]?.door_locked !== data.rooms[k]?.door_locked ||
+                                    prev?.[k]?.whiteboard_content !== data.rooms[k]?.whiteboard_content
                             );
                             return changed ? data.rooms : prev;
                         });
@@ -561,7 +644,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         }
 
                         const uiSig = data.participants
-                            .map((p) => `${p.user_id}:${p.room_slug}:${p.seat_id ?? ''}:${p.mic_on ? 1 : 0}:${p.mic_allowed ? 1 : 0}:${p.hand_raised ? 1 : 0}:${p.chat_message ?? ''}:${p.sfu_session_id ?? ''}:${p.sfu_track_name ?? ''}`)
+                            .map((p) => `${p.user_id}:${p.room_slug}:${p.seat_id ?? ''}:${p.mic_on ? 1 : 0}:${p.mic_allowed ? 1 : 0}:${p.hand_raised ? 1 : 0}:${p.chat_message ?? ''}:${p.emoji_reaction ?? ''}:${p.accessory ?? ''}:${p.sfu_session_id ?? ''}:${p.sfu_track_name ?? ''}`)
                             .join('|');
                         if (uiSig !== lastParticipantsSigRef.current) {
                             lastParticipantsSigRef.current = uiSig;
@@ -726,7 +809,8 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 localActor.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
                 const localLblText = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
                 const activeLocalChat = localActor.chatMessage && nowMs < localActor.chatExpiresAt ? localActor.chatMessage : '';
-                setLabelData(localActor.lbl, localLblText, activeLocalChat);
+                const activeLocalEmoji = localActor.emojiReaction && nowMs < localActor.emojiExpiresAt ? localActor.emojiReaction : '';
+                setLabelData(localActor.lbl, localLblText, activeLocalChat, activeLocalEmoji);
             }
 
             // Room labels (hidden in FPS mode)
@@ -751,7 +835,12 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 if (p.user_id === meUser.id) return;
                 let rem = remoteActors.get(p.user_id);
                 if (!rem) {
-                    const mesh = createSchoolAvatar({ role: p.role, gender: p.gender || 'L', accentColor: p.color });
+                    const mesh = createSchoolAvatar({
+                        role: p.role,
+                        gender: p.gender || 'L',
+                        accentColor: p.color,
+                        accessory: p.accessory || 'none',
+                    });
                     scene.add(mesh);
                     rem = {
                         x: p.x,
@@ -797,6 +886,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 const remOnStage = p.room_slug === 'panggung';
                 rem.mesh.position.set(rem.x, p.seat_id ? 0.14 : (remOnStage ? 0.98 : 0), rem.z);
                 rem.mesh.rotation.y = rem.rotY;
+                updateSchoolAvatarAppearance(rem.mesh, {
+                    accessory: p.accessory || 'none',
+                    accentColor: p.color,
+                });
                 updateSchoolAvatarPose(rem.mesh, {
                     moving: remMoving,
                     walkPhase: rem.walkPhase,
@@ -811,7 +904,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 rem.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 rem.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
                 const remLblText = `${p.hand_raised ? '✋ ' : ''}${p.name}${p.mic_on ? ' 🎙️' : ''}`;
-                setLabelData(rem.lbl, remLblText, p.chat_message || '');
+                setLabelData(rem.lbl, remLblText, p.chat_message || '', p.emoji_reaction || '');
             });
 
             remoteActors.forEach((rem, uid) => {
@@ -905,6 +998,77 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         }
     }
 
+    function openWhiteboardForRoom(slug) {
+        if (!roomsState?.[slug]) return;
+        setWhiteboardDraft(roomsState[slug]?.whiteboard_content || '');
+        setWhiteboardRoomSlug(slug);
+    }
+
+    async function handleSaveAvatar(e) {
+        e.preventDefault();
+        setSavingAvatar(true);
+        try {
+            const res = await fetch('/space/avatar', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ accessory: myAccessory, avatar_color: myColor }),
+            });
+            if (res.ok) {
+                apiRef.current.updateLocalAvatar?.(myAccessory, myColor);
+                setAvatarModalOpen(false);
+                setNotice('✅ Tampilan seragam diperbarui');
+                setTimeout(() => setNotice(null), 2000);
+            }
+        } finally {
+            setSavingAvatar(false);
+        }
+    }
+
+    async function handleSaveWhiteboard(e) {
+        e.preventDefault();
+        if (!whiteboardRoomSlug) return;
+        setSavingWhiteboard(true);
+        try {
+            const res = await fetch(`/space/rooms/${whiteboardRoomSlug}/whiteboard`, {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ content: whiteboardDraft }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setRoomsState((prev) => ({
+                    ...prev,
+                    [whiteboardRoomSlug]: {
+                        ...prev[whiteboardRoomSlug],
+                        whiteboard_content: data.whiteboard_content,
+                    },
+                }));
+                if (roomsRef.current?.[whiteboardRoomSlug]) {
+                    roomsRef.current[whiteboardRoomSlug].whiteboard_content = data.whiteboard_content;
+                }
+                setWhiteboardRoomSlug(null);
+                setNotice('📋 Papan tulis disimpan');
+                setTimeout(() => setNotice(null), 2000);
+            }
+        } finally {
+            setSavingWhiteboard(false);
+        }
+    }
+
+    async function handleSummon() {
+        const res = await fetch('/space/summon', {
+            method: 'POST',
+            headers: csrfHeaders(),
+            body: JSON.stringify({ room_slug: uiState.room, room_name: uiState.roomName }),
+        });
+        if (res.ok) {
+            const data = await res.json();
+            setActiveSummon(data.summon || null);
+            setNotice(`📢 Panggilan ke ${uiState.roomName} terkirim`);
+            setTimeout(() => setNotice(null), 2500);
+        }
+    }
+
     const sameRoomParticipants = participantsState.filter((p) => p.room_slug === uiState.room);
     const activeSpeakers = sameRoomParticipants.filter((p) => p.user_id !== meUser.id && p.mic_on);
     const canSpeakNow = isGuruOrAdmin || !uiState.isTeacherRoom || uiState.micAllowed;
@@ -968,6 +1132,17 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     background: #FFFFFF;
                     border-right: 1.5px solid #09090B;
                     border-bottom: 1.5px solid #09090B;
+                }
+                .emoji-float {
+                    font-size: 26px;
+                    line-height: 1;
+                    filter: drop-shadow(0 3px 6px rgba(0,0,0,0.22));
+                    animation: emojiPop 0.35s ease-out;
+                }
+                @keyframes emojiPop {
+                    0% { transform: scale(0.4) translateY(8px); opacity: 0; }
+                    70% { transform: scale(1.15) translateY(-2px); opacity: 1; }
+                    100% { transform: scale(1) translateY(0); opacity: 1; }
                 }
                 .char-label {
                     background: rgba(255, 255, 255, 0.94);
@@ -1106,6 +1281,32 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         <div ref={containerRef} className="h-full w-full cursor-pointer touch-none" />
                         <div ref={labelsRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
 
+                        {activeSummon && activeSummon.id !== dismissedSummonId && uiState.room !== activeSummon.room_slug && (
+                            <div className="absolute top-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50/95 px-3 py-2 text-xs text-amber-950 shadow-lg backdrop-blur">
+                                <span className="font-semibold whitespace-nowrap">
+                                    📢 {activeSummon.by} memanggil ke {activeSummon.room_name}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        apiRef.current.teleport?.(activeSummon.room_slug);
+                                        setDismissedSummonId(activeSummon.id);
+                                    }}
+                                    className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer hover:bg-zinc-800"
+                                >
+                                    Gabung
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setDismissedSummonId(activeSummon.id)}
+                                    className="px-1 text-zinc-500 cursor-pointer hover:text-zinc-900"
+                                    title="Tutup"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        )}
+
                         <canvas
                             ref={minimapRef}
                             width={170}
@@ -1156,6 +1357,29 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                         <div className="font-semibold">{opt.label}</div>
                                         <div className={`text-[10px] ${speakerMode === opt.id ? 'text-zinc-300' : 'text-zinc-500'}`}>{opt.sub}</div>
                                     </div>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* Quick Emoji Picker */}
+                    {emojiPickerOpen && (
+                        <div
+                            className={`absolute z-30 flex items-center gap-1 rounded-2xl border border-zinc-200 bg-white/95 p-1.5 shadow-xl backdrop-blur ${
+                                isSiswa ? 'right-3 bottom-16' : 'bottom-16 left-3'
+                            }`}
+                        >
+                            {['👏', '🎉', '❤️', '😂', '❓'].map((em) => (
+                                <button
+                                    key={em}
+                                    type="button"
+                                    onClick={() => {
+                                        apiRef.current.showLocalEmoji?.(em);
+                                        setEmojiPickerOpen(false);
+                                    }}
+                                    className="flex h-9 w-9 items-center justify-center rounded-xl text-lg cursor-pointer hover:bg-zinc-100"
+                                >
+                                    {em}
                                 </button>
                             ))}
                         </div>
@@ -1221,6 +1445,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                 onClick={() => {
                                     setChatOpen((v) => !v);
                                     setSpeakerMenuOpen(false);
+                                    setEmojiPickerOpen(false);
                                 }}
                                 title="Chat"
                                 className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
@@ -1229,6 +1454,58 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             >
                                 💬
                             </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setEmojiPickerOpen((v) => !v);
+                                    setChatOpen(false);
+                                    setSpeakerMenuOpen(false);
+                                }}
+                                title="Reaksi Emoji"
+                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
+                                    emojiPickerOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                }`}
+                            >
+                                😊
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setAvatarModalOpen(true)}
+                                title="Seragam & Aksesoris"
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-base text-zinc-900 cursor-pointer"
+                            >
+                                👕
+                            </button>
+                            {currentRoomHasDoor && (
+                                <button
+                                    type="button"
+                                    onClick={() => openWhiteboardForRoom(uiState.room)}
+                                    title="Papan Tulis"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-base text-zinc-900 cursor-pointer"
+                                >
+                                    📋
+                                </button>
+                            )}
+                            {(uiState.room === 'lapangan' || uiState.room === 'yard') && (
+                                <button
+                                    type="button"
+                                    onClick={() => setMadingModalOpen(true)}
+                                    title="Mading Digital"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-base text-zinc-900 cursor-pointer"
+                                >
+                                    📰
+                                </button>
+                            )}
+                            {uiState.room === 'ruang-passus' && (
+                                <button
+                                    type="button"
+                                    onClick={() => setTrophyModalOpen(true)}
+                                    title="Piala PASSUS"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-base text-zinc-900 cursor-pointer"
+                                >
+                                    🏆
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => setAlwaysFps((v) => !v)}
@@ -1305,6 +1582,56 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                     }`}
                                 >
                                     {alwaysFps ? '🎮 FPS: ON' : '🎮 FPS: Auto'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setEmojiPickerOpen((v) => !v);
+                                        setChatOpen(false);
+                                        setSpeakerMenuOpen(false);
+                                    }}
+                                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                        emojiPickerOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                    }`}
+                                >
+                                    😊 Reaksi
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setAvatarModalOpen(true)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
+                                >
+                                    👕 Seragam
+                                </button>
+                                {currentRoomHasDoor && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openWhiteboardForRoom(uiState.room)}
+                                        className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
+                                    >
+                                        📋 Papan Tulis
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={handleSummon}
+                                    className="inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 cursor-pointer hover:bg-amber-100"
+                                >
+                                    📢 Panggil Siswa
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setMadingModalOpen(true)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
+                                >
+                                    📰 Mading
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setTrophyModalOpen(true)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
+                                >
+                                    🏆 Piala
                                 </button>
                                 {currentRoomHasDoor && (
                                     <button
@@ -1397,6 +1724,197 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     </aside>
                 )}
             </main>
+
+            {/* Mading Digital Modal */}
+            {madingModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">📰 Mading Digital SMPN 1 Cipanas</h2>
+                            <button
+                                type="button"
+                                onClick={() => setMadingModalOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+                        <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                            {madingPosts.length === 0 ? (
+                                <p className="py-6 text-center text-xs text-zinc-500">Belum ada pengumuman di Mading.</p>
+                            ) : (
+                                madingPosts.map((post) => (
+                                    <div key={post.id} className="rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <h3 className="text-sm font-bold text-zinc-900">{post.title}</h3>
+                                            <span className="text-[11px] text-zinc-500">{post.published_at}</span>
+                                        </div>
+                                        <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-zinc-700">{post.content}</p>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Piala PASSUS Modal */}
+            {trophyModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">🏆 Etalase Piala Ruang PASSUS</h2>
+                            <button
+                                type="button"
+                                onClick={() => setTrophyModalOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+                        <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                            {trophies.length === 0 ? (
+                                <p className="py-6 text-center text-xs text-zinc-500">Belum ada data piala.</p>
+                            ) : (
+                                trophies.map((t) => (
+                                    <div key={t.id} className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <h3 className="text-sm font-bold text-zinc-900">🏆 {t.title}</h3>
+                                            <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-950">{t.year}</span>
+                                        </div>
+                                        <div className="mt-0.5 text-xs font-semibold text-amber-900">
+                                            {t.rank} • Tingkat {t.level}
+                                        </div>
+                                        {t.description && <p className="mt-1 text-xs text-zinc-700">{t.description}</p>}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Kustomisasi Seragam & Aksesoris Modal */}
+            {avatarModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <form onSubmit={handleSaveAvatar} className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">👕 Seragam & Aksesoris</h2>
+                            <button
+                                type="button"
+                                onClick={() => setAvatarModalOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className="mb-3">
+                            <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Aksesoris Kepala</label>
+                            <div className="grid grid-cols-2 gap-2">
+                                {[
+                                    { id: 'none', label: 'Tanpa Aksesoris' },
+                                    { id: 'hijab', label: '🧕 Hijab Putih' },
+                                    { id: 'topi', label: '🧢 Topi Upacara' },
+                                    { id: 'peci', label: '🎩 Peci Hitam' },
+                                ].map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => setMyAccessory(item.id)}
+                                        className={`rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                                            myAccessory === item.id
+                                                ? 'border-zinc-900 bg-zinc-900 text-white'
+                                                : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+                                        }`}
+                                    >
+                                        {item.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="mb-4">
+                            <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Warna Tas / Aksen</label>
+                            <div className="flex flex-wrap gap-2">
+                                {['#3B82F6', '#EC4899', '#10B981', '#F59E0B', '#8B5CF6', '#EF4444', '#18181B'].map((c) => (
+                                    <button
+                                        key={c}
+                                        type="button"
+                                        onClick={() => setMyColor(c)}
+                                        className={`h-8 w-8 rounded-full border-2 cursor-pointer ${
+                                            myColor === c ? 'border-zinc-900 scale-110' : 'border-white shadow'
+                                        }`}
+                                        style={{ backgroundColor: c }}
+                                        title={c}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={savingAvatar}
+                            className="w-full rounded-xl bg-zinc-900 py-2.5 text-xs font-bold text-white cursor-pointer hover:bg-zinc-800 disabled:opacity-50"
+                        >
+                            {savingAvatar ? 'Menyimpan...' : 'Simpan Tampilan'}
+                        </button>
+                    </form>
+                </div>
+            )}
+
+            {/* Papan Tulis Interaktif Modal */}
+            {whiteboardRoomSlug && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">
+                                📋 Papan Tulis — {roomsState?.[whiteboardRoomSlug]?.name || whiteboardRoomSlug}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setWhiteboardRoomSlug(null)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+
+                        {isGuruOrAdmin ? (
+                            <form onSubmit={handleSaveWhiteboard} className="space-y-3">
+                                <textarea
+                                    rows={6}
+                                    maxLength={2000}
+                                    value={whiteboardDraft}
+                                    onChange={(e) => setWhiteboardDraft(e.target.value)}
+                                    placeholder="Tulis materi pelajaran, tugas, atau pengumuman untuk kelas ini..."
+                                    className="w-full rounded-xl border border-zinc-200 bg-emerald-950 p-3.5 text-sm leading-relaxed text-emerald-50 placeholder:text-emerald-400/60 focus:border-zinc-900 focus:outline-none"
+                                />
+                                <div className="flex justify-end gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setWhiteboardRoomSlug(null)}
+                                        className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-700 cursor-pointer"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={savingWhiteboard}
+                                        className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white cursor-pointer hover:bg-zinc-800 disabled:opacity-50"
+                                    >
+                                        {savingWhiteboard ? 'Menyimpan...' : 'Simpan ke Papan Tulis'}
+                                    </button>
+                                </div>
+                            </form>
+                        ) : (
+                            <div className="min-h-[140px] whitespace-pre-line rounded-xl border border-emerald-900 bg-emerald-950 p-4 text-sm leading-relaxed text-emerald-50">
+                                {roomsState?.[whiteboardRoomSlug]?.whiteboard_content || 'Papan tulis masih kosong.'}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
