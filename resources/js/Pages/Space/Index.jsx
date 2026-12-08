@@ -77,8 +77,12 @@ export default function SpaceIndex({
     const [basketScore, setBasketScore] = useState(0);
     const [basketMeter, setBasketMeter] = useState(50);
     const [basketShotMsg, setBasketShotMsg] = useState('Tekan TEMBAK saat jarum di zona hijau!');
+    const [basketBall, setBasketBall] = useState({ x: 50, y: 84, scale: 1.1, rot: 0 });
+    const [basketSwish, setBasketSwish] = useState(false);
+    const [basketPopup, setBasketPopup] = useState(null);
     const basketDirRef = useRef(1);
     const basketScoreRef = useRef(0);
+    const basketRafRef = useRef(0);
     const chatInputRef = useRef(null);
 
     const [uiState, setUiState] = useState({
@@ -1184,18 +1188,25 @@ export default function SpaceIndex({
     }, [basketPlaying]);
 
     function startBasketGame() {
+        cancelAnimationFrame(basketRafRef.current);
         basketScoreRef.current = 0;
         basketDirRef.current = 1;
         setBasketScore(0);
         setBasketTimeLeft(30);
         setBasketMeter(20);
+        setBasketBall({ x: 50, y: 84, scale: 1.1, rot: 0 });
+        setBasketSwish(false);
+        setBasketPopup(null);
         setBasketShotMsg('Tekan TEMBAK saat jarum di zona hijau!');
         setBasketPlaying(true);
     }
 
     function shootBasket() {
         if (!basketPlaying) return;
-        const dist = Math.abs(basketMeter - 50);
+        cancelAnimationFrame(basketRafRef.current);
+
+        const offset = basketMeter - 50;
+        const dist = Math.abs(offset);
         let pts = 0;
         if (dist <= 8) {
             pts = 3;
@@ -1206,10 +1217,62 @@ export default function SpaceIndex({
         } else {
             setBasketShotMsg('😅 Meleset! Arahkan lebih dekat ke tengah');
         }
-        if (pts > 0) {
-            basketScoreRef.current += pts;
-            setBasketScore(basketScoreRef.current);
-        }
+
+        const startAt = performance.now();
+        const duration = 500;
+        let scored = false;
+
+        const step = (now) => {
+            const t = Math.min(1, (now - startAt) / duration);
+            const targetX = pts > 0 ? 50 + offset * 0.22 : 50 + offset * 0.85;
+            const x = 50 + (targetX - 50) * t;
+
+            // Parabolic arc toward hoop at y=28, then drop through net or bounce off
+            let y;
+            if (pts > 0) {
+                if (t < 0.65) {
+                    const u = t / 0.65;
+                    y = 84 - 56 * u - Math.sin(u * Math.PI) * 20;
+                } else {
+                    const u = (t - 0.65) / 0.35;
+                    y = 28 + 20 * u;
+                }
+            } else {
+                if (t < 0.6) {
+                    const u = t / 0.6;
+                    y = 84 - 54 * u - Math.sin(u * Math.PI) * 18;
+                } else {
+                    const u = (t - 0.6) / 0.4;
+                    y = 30 + u * u * 34;
+                }
+            }
+
+            const scale = 1.1 - 0.38 * Math.min(1, t * 1.15);
+            const rot = t * 540;
+            setBasketBall({ x, y, scale, rot });
+
+            if (!scored && t >= 0.65) {
+                scored = true;
+                if (pts > 0) {
+                    basketScoreRef.current += pts;
+                    setBasketScore(basketScoreRef.current);
+                    setBasketSwish(true);
+                    setBasketPopup({ text: pts === 3 ? '🔥 +3 SWISH!' : '🏀 +2', ok: true });
+                    setTimeout(() => setBasketSwish(false), 260);
+                } else {
+                    setBasketPopup({ text: '✕ Meleset', ok: false });
+                }
+                setTimeout(() => setBasketPopup(null), 550);
+            }
+
+            if (t < 1) {
+                basketRafRef.current = requestAnimationFrame(step);
+            } else {
+                setBasketBall({ x: 50, y: 84, scale: 1.1, rot: 0 });
+            }
+        };
+
+        basketRafRef.current = requestAnimationFrame(step);
     }
 
     const sameRoomParticipants = participantsState.filter((p) => p.room_slug === uiState.room);
@@ -2260,7 +2323,56 @@ export default function SpaceIndex({
                             </div>
                         </div>
 
-                        <p className="mb-3 text-center text-xs font-semibold text-zinc-800">{basketShotMsg}</p>
+                        <p className="mb-2 text-center text-xs font-semibold text-zinc-800">{basketShotMsg}</p>
+
+                        {/* Animated Basketball Court Stage */}
+                        <div className="relative mb-3 h-40 w-full overflow-hidden rounded-2xl border border-sky-200 bg-gradient-to-b from-sky-200 via-sky-100 to-amber-100">
+                            {/* Court floor */}
+                            <div className="absolute inset-x-0 bottom-0 h-11 border-t-2 border-amber-300 bg-amber-200/70" />
+
+                            {/* Backboard & Hoop */}
+                            <div
+                                className={`absolute top-3 left-1/2 -translate-x-1/2 transition-transform duration-150 ${
+                                    basketSwish ? 'scale-110' : 'scale-100'
+                                }`}
+                            >
+                                <div className="mx-auto flex h-12 w-20 items-end justify-center rounded-md border-2 border-zinc-800 bg-white/95 pb-1 shadow">
+                                    <div className="h-5 w-7 border-2 border-red-500" />
+                                </div>
+                                {/* Orange Rim */}
+                                <div className="mx-auto -mt-1 h-2 w-10 rounded-full border-2 border-orange-700 bg-orange-500 shadow" />
+                                {/* Net */}
+                                <div
+                                    className={`mx-auto h-6 w-8 border-x-2 border-b-2 border-dashed border-white/90 bg-white/25 transition-transform duration-150 ${
+                                        basketSwish ? 'scale-y-125' : ''
+                                    }`}
+                                    style={{ clipPath: 'polygon(0 0, 100% 0, 82% 100%, 18% 100%)' }}
+                                />
+                            </div>
+
+                            {/* Score Popup */}
+                            {basketPopup && (
+                                <div
+                                    className={`absolute top-5 right-4 rounded-full px-2.5 py-1 text-xs font-black shadow ${
+                                        basketPopup.ok ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white'
+                                    }`}
+                                >
+                                    {basketPopup.text}
+                                </div>
+                            )}
+
+                            {/* Animated Flying Basketball */}
+                            <div
+                                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-3xl select-none drop-shadow-md"
+                                style={{
+                                    left: `${basketBall.x}%`,
+                                    top: `${basketBall.y}%`,
+                                    transform: `translate(-50%, -50%) scale(${basketBall.scale}) rotate(${basketBall.rot}deg)`,
+                                }}
+                            >
+                                🏀
+                            </div>
+                        </div>
 
                         {/* Power / Aim Meter */}
                         <div className="relative mb-4 h-7 w-full overflow-hidden rounded-full border border-zinc-300 bg-zinc-100">
