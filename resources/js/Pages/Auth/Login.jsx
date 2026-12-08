@@ -1,4 +1,5 @@
 import { Head, useForm, usePage } from '@inertiajs/react';
+import { Lock, LogIn, Sparkles, User } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { buildCampusMap } from '../../lib/campusMap';
@@ -152,72 +153,85 @@ export default function Login() {
             <div ref={bgRef} className="pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
             <div className="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-sky-100/35 via-white/15 to-zinc-950/25 backdrop-blur-[1.5px]" />
 
-            <div className="relative z-10 w-full max-w-md space-y-4">
-                <div className="rounded-2xl border border-white/70 bg-white/85 px-4 py-3 text-center shadow-lg backdrop-blur-md space-y-1">
-                    <h1 className="text-2xl font-bold tracking-tight text-zinc-950">Virtual Satria</h1>
-                    <p className="text-xs font-medium text-zinc-600">
-                        SMP Negeri 1 Cipanas • Guru &amp; Siswa masuk langsung ke 3D Space
-                    </p>
-                </div>
-
+            <div className="relative z-10 w-full max-w-[390px] space-y-3">
                 {flash?.success && (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/95 px-4 py-3 text-xs font-medium text-emerald-800 shadow-md backdrop-blur">
+                    <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-900 shadow-lg backdrop-blur-md">
                         {flash.success}
                     </div>
                 )}
 
-                <Card className="border-white/80 bg-white/92 shadow-2xl backdrop-blur-md">
-                    <CardHeader>
-                        <CardTitle>Masuk Akun</CardTitle>
-                        <CardDescription>Gunakan username dan password terdaftar.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        <form onSubmit={submit} className="space-y-4">
+                <Card className="overflow-hidden rounded-2xl border-white/80 bg-white/82 shadow-2xl backdrop-blur-xl">
+                    <div className="border-b border-[#021A54]/10 bg-[#021A54] px-6 py-4 text-white">
+                        <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-amber-300 uppercase">
+                            <Sparkles className="h-3 w-3" />
+                            SMPN 1 Cipanas • 3D Space
+                        </div>
+                        <h1 className="text-xl font-bold tracking-tight">Virtual Satria</h1>
+                        <p className="text-xs text-sky-100/85">
+                            Masuk ke ruang belajar &amp; lapangan virtual 3D
+                        </p>
+                    </div>
+
+                    <CardContent className="space-y-4 p-6">
+                        <form onSubmit={submit} className="space-y-3.5">
                             <div className="space-y-1.5">
-                                <label className="text-xs font-medium text-zinc-700" htmlFor="username">
+                                <label className="text-xs font-semibold text-[#021A54]" htmlFor="username">
                                     Username
                                 </label>
-                                <Input
-                                    id="username"
-                                    type="text"
-                                    autoCapitalize="none"
-                                    autoCorrect="off"
-                                    value={data.username}
-                                    onChange={(e) => setData('username', e.target.value)}
-                                    placeholder="Masukkan username"
-                                    required
-                                />
+                                <div className="relative">
+                                    <User className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                                    <Input
+                                        id="username"
+                                        type="text"
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
+                                        value={data.username}
+                                        onChange={(e) => setData('username', e.target.value)}
+                                        placeholder="Masukkan username"
+                                        className="h-10 rounded-xl border-zinc-200/90 bg-white/90 pl-9 text-sm focus-visible:ring-[#021A54]"
+                                        required
+                                    />
+                                </div>
                                 {errors.username && (
-                                    <p className="text-xs text-red-600">{errors.username}</p>
+                                    <p className="text-xs font-medium text-red-600">{errors.username}</p>
                                 )}
                             </div>
 
                             <div className="space-y-1.5">
-                                <label className="text-xs font-medium text-zinc-700" htmlFor="password">
+                                <label className="text-xs font-semibold text-[#021A54]" htmlFor="password">
                                     Password
                                 </label>
-                                <Input
-                                    id="password"
-                                    type="password"
-                                    value={data.password}
-                                    onChange={(e) => setData('password', e.target.value)}
-                                    placeholder="••••••••"
-                                    required
-                                />
+                                <div className="relative">
+                                    <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                                    <Input
+                                        id="password"
+                                        type="password"
+                                        value={data.password}
+                                        onChange={(e) => setData('password', e.target.value)}
+                                        placeholder="••••••••"
+                                        className="h-10 rounded-xl border-zinc-200/90 bg-white/90 pl-9 text-sm focus-visible:ring-[#021A54]"
+                                        required
+                                    />
+                                </div>
                                 {errors.password && (
-                                    <p className="text-xs text-red-600">{errors.password}</p>
+                                    <p className="text-xs font-medium text-red-600">{errors.password}</p>
                                 )}
                             </div>
 
-                            <Button type="submit" className="w-full" disabled={processing}>
-                                {processing ? 'Memproses...' : 'Masuk'}
+                            <Button
+                                type="submit"
+                                className="h-10 w-full rounded-xl bg-[#021A54] text-sm font-semibold text-white shadow-md hover:bg-[#032675]"
+                                disabled={processing}
+                            >
+                                <LogIn className="h-4 w-4" />
+                                {processing ? 'Memproses...' : 'Masuk ke Virtual Space'}
                             </Button>
                         </form>
 
                         {inactiveUsername && (
                             <form
                                 onSubmit={submitActivation}
-                                className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5"
+                                className="space-y-2.5 rounded-xl border border-amber-300/80 bg-amber-50/90 p-3.5"
                             >
                                 <div>
                                     <div className="text-xs font-semibold text-amber-900">
@@ -233,16 +247,16 @@ export default function Login() {
                                     value={activationForm.data.note}
                                     onChange={(e) => activationForm.setData('note', e.target.value)}
                                     placeholder="Catatan (opsional, misal: Kelas 7-A)"
-                                    className="bg-white text-xs"
+                                    className="rounded-lg bg-white text-xs"
                                 />
                                 <Button
                                     type="submit"
                                     variant="outline"
                                     size="sm"
-                                    className="w-full border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                                    className="w-full rounded-lg border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
                                     disabled={activationForm.processing}
                                 >
-                                    {activationForm.processing ? 'Mengirim...' : '📩 Ajukan Pengaktifan Akun'}
+                                    {activationForm.processing ? 'Mengirim...' : 'Ajukan Pengaktifan Akun'}
                                 </Button>
                             </form>
                         )}
