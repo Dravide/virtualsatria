@@ -1,6 +1,6 @@
 import { Head, useForm, usePage } from '@inertiajs/react';
 import { Lock, LogIn, Sparkles, User } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { buildCampusMap } from '../../lib/campusMap';
 import { createSchoolAvatar, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
@@ -12,6 +12,7 @@ export default function Login() {
     const { flash } = usePage().props;
     const inactiveUsername = flash?.inactive_username || '';
     const bgRef = useRef(null);
+    const [cardFocused, setCardFocused] = useState(false);
 
     useEffect(() => {
         const container = bgRef.current;
@@ -145,13 +146,19 @@ export default function Login() {
         });
     }
 
+    const isFormActive = cardFocused || Boolean(data.username || data.password || inactiveUsername || errors.username || errors.password);
+
     return (
         <div className="relative min-h-screen flex items-center justify-center overflow-hidden bg-[#CBE4F9] p-4">
             <Head title="Login" />
 
             {/* Live 3D Virtual School Background */}
             <div ref={bgRef} className="pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
-            <div className="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-sky-100/35 via-white/15 to-zinc-950/25 backdrop-blur-[1.5px]" />
+            <div
+                className={`pointer-events-none fixed inset-0 z-0 transition-all duration-300 ${
+                    isFormActive ? 'bg-zinc-950/20 backdrop-blur-[1.5px]' : 'bg-transparent'
+                }`}
+            />
 
             <div className="relative z-10 w-full max-w-[390px] space-y-3">
                 {flash?.success && (
@@ -160,8 +167,24 @@ export default function Login() {
                     </div>
                 )}
 
-                <Card className="overflow-hidden rounded-2xl border-white/80 bg-white/82 shadow-2xl backdrop-blur-xl">
-                    <div className="border-b border-[#021A54]/10 bg-[#021A54] px-6 py-4 text-white">
+                <Card
+                    onFocusCapture={() => setCardFocused(true)}
+                    onBlurCapture={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget)) {
+                            setCardFocused(false);
+                        }
+                    }}
+                    className={`overflow-hidden rounded-2xl transition-all duration-300 ${
+                        isFormActive
+                            ? 'border-white/90 bg-white/92 shadow-2xl backdrop-blur-xl'
+                            : 'border-white/45 bg-white/24 shadow-lg backdrop-blur-[3px]'
+                    }`}
+                >
+                    <div
+                        className={`border-b border-white/15 px-6 py-4 text-white transition-all duration-300 ${
+                            isFormActive ? 'bg-[#021A54]' : 'bg-[#021A54]/65 backdrop-blur-md'
+                        }`}
+                    >
                         <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-amber-300 uppercase">
                             <Sparkles className="h-3 w-3" />
                             SMPN 1 Cipanas • 3D Space
@@ -188,7 +211,9 @@ export default function Login() {
                                         value={data.username}
                                         onChange={(e) => setData('username', e.target.value)}
                                         placeholder="Masukkan username"
-                                        className="h-10 rounded-xl border-zinc-200/90 bg-white/90 pl-9 text-sm focus-visible:ring-[#021A54]"
+                                        className={`h-10 rounded-xl pl-9 text-sm transition-colors duration-300 focus-visible:ring-[#021A54] ${
+                                            isFormActive ? 'border-zinc-200 bg-white' : 'border-white/55 bg-white/45 placeholder:text-zinc-700'
+                                        }`}
                                         required
                                     />
                                 </div>
@@ -209,7 +234,9 @@ export default function Login() {
                                         value={data.password}
                                         onChange={(e) => setData('password', e.target.value)}
                                         placeholder="••••••••"
-                                        className="h-10 rounded-xl border-zinc-200/90 bg-white/90 pl-9 text-sm focus-visible:ring-[#021A54]"
+                                        className={`h-10 rounded-xl pl-9 text-sm transition-colors duration-300 focus-visible:ring-[#021A54] ${
+                                            isFormActive ? 'border-zinc-200 bg-white' : 'border-white/55 bg-white/45 placeholder:text-zinc-700'
+                                        }`}
                                         required
                                     />
                                 </div>
@@ -220,7 +247,9 @@ export default function Login() {
 
                             <Button
                                 type="submit"
-                                className="h-10 w-full rounded-xl bg-[#021A54] text-sm font-semibold text-white shadow-md hover:bg-[#032675]"
+                                className={`h-10 w-full rounded-xl text-sm font-semibold text-white shadow-md transition-all duration-300 ${
+                                    isFormActive ? 'bg-[#021A54] hover:bg-[#032675]' : 'bg-[#021A54]/75 hover:bg-[#021A54]'
+                                }`}
                                 disabled={processing}
                             >
                                 <LogIn className="h-4 w-4" />
