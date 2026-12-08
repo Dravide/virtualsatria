@@ -298,15 +298,25 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                                 Siswa menunggu akunnya diaktifkan agar bisa masuk ke Virtual Space.
                                             </CardDescription>
                                         </div>
-                                        <Button
-                                            size="sm"
-                                            onClick={() => {
-                                                setStatusFilter('requested');
-                                                setActiveMenu('users');
-                                            }}
-                                        >
-                                            Tinjau Sekarang
-                                        </Button>
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => router.post('/admin/users/activate-all')}
+                                            >
+                                                <Power className="h-3.5 w-3.5" />
+                                                Aktifkan Semua
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                onClick={() => {
+                                                    setStatusFilter('requested');
+                                                    setActiveMenu('users');
+                                                }}
+                                            >
+                                                Tinjau Sekarang
+                                            </Button>
+                                        </div>
                                     </CardHeader>
                                 </Card>
                             )}
@@ -422,10 +432,22 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                         Kelola akun, jenis kelamin (menyesuaikan avatar 3D), &amp; status aktif.
                                     </CardDescription>
                                 </div>
-                                <Button size="sm" onClick={() => setShowCreateUser(!showCreateUser)}>
-                                    <Plus className="h-3.5 w-3.5" />
-                                    Tambah User
-                                </Button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {users.some((u) => !u.is_active) && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => router.post('/admin/users/activate-all')}
+                                        >
+                                            <Power className="h-3.5 w-3.5" />
+                                            Aktifkan Semua ({users.filter((u) => !u.is_active).length})
+                                        </Button>
+                                    )}
+                                    <Button size="sm" onClick={() => setShowCreateUser(!showCreateUser)}>
+                                        <Plus className="h-3.5 w-3.5" />
+                                        Tambah User
+                                    </Button>
+                                </div>
                             </CardHeader>
 
                             {showCreateUser && (

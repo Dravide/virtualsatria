@@ -152,6 +152,23 @@ class DashboardController extends Controller
         return back()->with('success', "Akun {$user->name} berhasil {$statusLabel}.");
     }
 
+    public function activateAllUsers(): RedirectResponse
+    {
+        $updated = User::query()
+            ->where('is_active', false)
+            ->update([
+                'is_active' => true,
+                'activation_requested_at' => null,
+                'activation_note' => null,
+            ]);
+
+        if ($updated === 0) {
+            return back()->with('success', 'Semua akun sudah berstatus aktif.');
+        }
+
+        return back()->with('success', "{$updated} akun berhasil diaktifkan semua.");
+    }
+
     public function destroyUser(Request $request, User $user): RedirectResponse
     {
         if ($request->user()->id === $user->id) {
