@@ -16,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -314,6 +315,24 @@ class SpaceController extends Controller
             'learning_mode_active' => $room->learning_mode_active,
             'learning_mode_type' => $room->learning_mode_type,
             'learning_payload' => $room->learning_payload,
+        ]);
+    }
+
+    public function uploadLearningFile(Request $request, Room $room): JsonResponse
+    {
+        abort_unless($request->user()->isGuru() || $request->user()->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:pdf,ppt,pptx,png,jpg,jpeg,webp', 'max:20480'],
+        ]);
+
+        $file = $validated['file'];
+        $path = $file->store("learning-slides/{$room->slug}", 'public');
+
+        return response()->json([
+            'url' => Storage::disk('public')->url($path),
+            'filename' => $file->getClientOriginalName(),
+            'ext' => strtolower($file->getClientOriginalExtension()),
         ]);
     }
 

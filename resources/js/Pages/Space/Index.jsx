@@ -80,6 +80,7 @@ export default function SpaceIndex({
     const [basketLeaderboardOpen, setBasketLeaderboardOpen] = useState(false);
     const [learningStudioOpen, setLearningStudioOpen] = useState(false);
     const [savingLearning, setSavingLearning] = useState(false);
+    const [uploadingSlide, setUploadingSlide] = useState(false);
     const [learningForm, setLearningForm] = useState({
         active: true,
         type: 'board',
@@ -1250,6 +1251,38 @@ export default function SpaceIndex({
             clearInterval(countdownTimer);
         };
     }, [basketPlaying]);
+
+    async function handleUploadLearningFile(e) {
+        const file = e.target.files?.[0];
+        if (!file || !roomsState?.[uiState.room]) return;
+        setUploadingSlide(true);
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const res = await fetch(`/space/rooms/${uiState.room}/learning-upload`, {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'X-CSRF-TOKEN': token },
+                body: fd,
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setLearningForm((f) => ({
+                    ...f,
+                    slide_url: data.url,
+                    title: f.title || data.filename.replace(/\.[^.]+$/, ''),
+                }));
+                setNotice(`✅ File ${data.filename} siap ditampilkan`);
+                setTimeout(() => setNotice(null), 2400);
+            } else {
+                setNotice('⚠️ Gagal upload file (maks 20MB: PDF/PPT/PPTX/Gambar)');
+                setTimeout(() => setNotice(null), 3000);
+            }
+        } finally {
+            setUploadingSlide(false);
+            e.target.value = '';
+        }
+    }
 
     function startBasketGame() {
         basketScoreRef.current = 0;
@@ -2564,24 +2597,65 @@ export default function SpaceIndex({
 
                         {currentRoomObj?.learning_mode_type === 'slide' && (
                             <div className="space-y-3">
-                                {currentRoomObj?.learning_payload?.slide_url && (
-                                    <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
-                                        {/\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(currentRoomObj.learning_payload.slide_url) ? (
-                                            <img
-                                                src={currentRoomObj.learning_payload.slide_url}
-                                                alt="Slide Materi"
-                                                className="max-h-64 w-full object-contain bg-black"
-                                            />
-                                        ) : (
-                                            <iframe
-                                                src={currentRoomObj.learning_payload.slide_url}
-                                                title="Slide Materi"
-                                                className="h-64 w-full border-0 bg-white"
-                                                allowFullScreen
-                                            />
-                                        )}
-                                    </div>
-                                )}
+                                {currentRoomObj?.learning_payload?.slide_url && (() => {
+                                    const rawUrl = currentRoomObj.learning_payload.slide_url;
+                                    const absUrl = rawUrl.startsWith('http') ? rawUrl : `${window.location.origin}${rawUrl}`;
+                                    const isImage = /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(rawUrl);
+                                    const isPpt = /\.(ppt|pptx)(\?.*)?$/i.test(rawUrl);
+                                    const isPdf = /\.pdf(\?.*)?$/i.test(rawUrl);
+                                    const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+                                    const embedUrl = isPpt
+                                        ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(absUrl)}`
+                                        : rawUrl;
+
+                                    return (
+                                        <div className="space-y-2">
+                                            <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
+                                                {isImage ? (
+                                                    <img
+                                                        src={rawUrl}
+                                                        alt="Slide Materi"
+                                                        className="max-h-72 w-full object-contain bg-black"
+                                                    />
+                                                ) : isPpt && isLocalHost ? (
+                                                    <div className="p-5 text-center text-xs text-zinc-300">
+                                                        <p className="mb-2 font-semibold text-white">📊 Slide PowerPoint siap dibuka</p>
+                                                        <p className="mb-3 text-[11px] text-zinc-400">
+                                                            Preview interaktif PowerPoint otomatis berjalan di domain publik/production. Di localhost silakan buka/unduh langsung.
+                                                        </p>
+                                                        <a
+                                                            href={rawUrl}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="inline-flex items-center rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500"
+                                                        >
+                                                            📥 Buka / Unduh PowerPoint
+                                                        </a>
+                                                    </div>
+                                                ) : (
+                                                    <iframe
+                                                        src={embedUrl}
+                                                        title="Slide Materi"
+                                                        className="h-72 w-full border-0 bg-white"
+                                                        allowFullScreen
+                                                    />
+                                                )}
+                                            </div>
+                                            {(isPdf || isPpt) && (
+                                                <div className="flex justify-end">
+                                                    <a
+                                                        href={rawUrl}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-700"
+                                                    >
+                                                        {isPdf ? '📄 Buka PDF Layar Penuh' : '📥 Unduh PowerPoint'}
+                                                    </a>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
                                 {currentRoomObj?.learning_payload?.slide_notes && (
                                     <div className="max-h-40 overflow-y-auto whitespace-pre-line rounded-xl border border-zinc-800 bg-zinc-900/90 p-3 text-xs leading-relaxed text-zinc-200">
                                         {currentRoomObj.learning_payload.slide_notes}
@@ -2720,12 +2794,27 @@ export default function SpaceIndex({
 
                         {learningForm.type === 'slide' && (
                             <div className="mb-3 space-y-2.5">
+                                <div className="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 p-3">
+                                    <label className="mb-1 block text-xs font-semibold text-indigo-950">
+                                        📤 Upload File Materi (PDF / PowerPoint .ppt / .pptx / Gambar)
+                                    </label>
+                                    <input
+                                        type="file"
+                                        accept=".pdf,.ppt,.pptx,.png,.jpg,.jpeg,.webp"
+                                        disabled={uploadingSlide}
+                                        onChange={handleUploadLearningFile}
+                                        className="block w-full text-xs text-zinc-700 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-indigo-500 cursor-pointer"
+                                    />
+                                    {uploadingSlide && (
+                                        <p className="mt-1 text-[11px] font-semibold text-indigo-700">Mengunggah file...</p>
+                                    )}
+                                </div>
                                 <input
-                                    type="url"
+                                    type="text"
                                     maxLength={500}
                                     value={learningForm.slide_url}
                                     onChange={(e) => setLearningForm((f) => ({ ...f, slide_url: e.target.value }))}
-                                    placeholder="URL Gambar / Embed Google Slides / PDF (opsional)"
+                                    placeholder="URL File / Google Slides / PDF (terisi otomatis setelah upload)"
                                     className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-zinc-900 focus:outline-none"
                                 />
                                 <textarea
