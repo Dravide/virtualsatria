@@ -282,10 +282,9 @@ export default function SpaceIndex({
         const renderer = new THREE.WebGLRenderer({
             antialias: !isMobileDevice,
             powerPreference: 'high-performance',
-            preserveDrawingBuffer: true,
         });
         renderer.setSize(container.clientWidth, container.clientHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileDevice ? 1.5 : 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileDevice ? 1.25 : 1.75));
         renderer.shadowMap.enabled = false;
         container.innerHTML = '';
         labelsLayer.innerHTML = '';
@@ -1344,31 +1343,23 @@ export default function SpaceIndex({
                 });
 
                 proj.set(localActor.x, baseY + (localActor.seatId ? 1.55 : 1.6), localActor.z).project(camera);
-                localActor.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
-                localActor.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-                localActor.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+                if (proj.z < 1) {
+                    const lx = Math.round((proj.x * 0.5 + 0.5) * w);
+                    const ly = Math.round((-proj.y * 0.5 + 0.5) * h);
+                    localActor.lbl.wrap.style.display = 'flex';
+                    localActor.lbl.wrap.style.transform = `translate3d(${lx}px, ${ly}px, 0) translate(-50%, -100%)`;
+                } else {
+                    localActor.lbl.wrap.style.display = 'none';
+                }
                 const localLblText = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
                 const activeLocalChat = localActor.chatMessage && nowMs < localActor.chatExpiresAt ? localActor.chatMessage : '';
                 const activeLocalEmoji = localActor.emojiReaction && nowMs < localActor.emojiExpiresAt ? localActor.emojiReaction : '';
                 setLabelData(localActor.lbl, localLblText, activeLocalChat, activeLocalEmoji);
             }
 
-            // Room labels (hidden in FPS mode)
+            // Room labels (hidden in FPS / Drone mode)
             campus.buildings.forEach((b) => {
-                if (droneModeRef.current) {
-                desiredCamPos.set(droneState.x, droneState.y, droneState.z);
-                camera.position.lerp(desiredCamPos, 0.25);
-                const cosP = Math.cos(droneState.pitch);
-                lookTarget.set(
-                    camera.position.x + Math.sin(droneState.yaw) * cosP * 10,
-                    camera.position.y + Math.sin(droneState.pitch) * 10,
-                    camera.position.z + Math.cos(droneState.yaw) * cosP * 10
-                );
-                camera.lookAt(lookTarget);
-                localActor.mesh.visible = true;
-                localActor.mesh.position.set(localActor.x, baseY + (localActor.seatId ? 0.14 : 0), localActor.z);
-                localActor.lbl.wrap.style.display = 'none';
-            } else if (inFps) {
+                if (inFps || droneModeRef.current) {
                     b.labelEl.style.display = 'none';
                     return;
                 }
@@ -1378,9 +1369,14 @@ export default function SpaceIndex({
                     return;
                 }
                 proj.set(b.x, (b.floorY || 0) + 0.4, b.z + ((b.floorY || 0) > 0 ? 1.6 : 0)).project(camera);
-                b.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
-                b.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-                b.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+                if (proj.z < 1) {
+                    const bx = Math.round((proj.x * 0.5 + 0.5) * w);
+                    const by = Math.round((-proj.y * 0.5 + 0.5) * h);
+                    b.labelEl.style.display = 'block';
+                    b.labelEl.style.transform = `translate3d(${bx}px, ${by}px, 0) translate(-50%, -50%)`;
+                } else {
+                    b.labelEl.style.display = 'none';
+                }
             });
 
             // Remote avatars
@@ -1408,6 +1404,8 @@ export default function SpaceIndex({
                         seatId: p.seat_id,
                         walkPhase: 0,
                         lastSeenAt: now,
+                        lastAccessory: p.accessory || 'none',
+                        lastColor: p.color,
                         mesh,
                         lbl: createLabelWrap(false),
                     };
@@ -1463,25 +1461,42 @@ export default function SpaceIndex({
                 const remBaseY = p.room_slug === 'panggung' ? 0.98 : (remBuilding?.floorY || 0);
                 rem.mesh.position.set(rem.x, remBaseY + (p.seat_id ? 0.14 : 0), rem.z);
                 rem.mesh.rotation.y = rem.rotY;
-                updateSchoolAvatarAppearance(rem.mesh, {
-                    accessory: p.accessory || 'none',
-                    accentColor: p.color,
-                });
-                updateSchoolAvatarPose(rem.mesh, {
-                    moving: remMoving,
-                    walkPhase: rem.walkPhase,
-                    sitting: Boolean(p.seat_id),
-                    handRaised: Boolean(p.hand_raised),
-                    speaking: Boolean(p.mic_on),
-                    nowMs,
-                });
 
-                proj.set(rem.x, remBaseY + (p.seat_id ? 1.55 : 1.6), rem.z).project(camera);
-                rem.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
-                rem.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-                rem.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
-                const remLblText = `${p.hand_raised ? '✋ ' : ''}${p.name}${p.mic_on ? ' 🎙️' : ''}`;
-                setLabelData(rem.lbl, remLblText, p.chat_message || '', p.emoji_reaction || '');
+                const nextAcc = p.accessory || 'none';
+                if (rem.lastAccessory !== nextAcc || rem.lastColor !== p.color) {
+                    rem.lastAccessory = nextAcc;
+                    rem.lastColor = p.color;
+                    updateSchoolAvatarAppearance(rem.mesh, {
+                        accessory: nextAcc,
+                        accentColor: p.color,
+                    });
+                }
+
+                const camDist = Math.hypot(rem.x - camera.position.x, rem.z - camera.position.z);
+                if (camDist < 42) {
+                    updateSchoolAvatarPose(rem.mesh, {
+                        moving: remMoving,
+                        walkPhase: rem.walkPhase,
+                        sitting: Boolean(p.seat_id),
+                        handRaised: Boolean(p.hand_raised),
+                        speaking: Boolean(p.mic_on),
+                        nowMs,
+                    });
+
+                    proj.set(rem.x, remBaseY + (p.seat_id ? 1.55 : 1.6), rem.z).project(camera);
+                    if (proj.z < 1) {
+                        const rx = Math.round((proj.x * 0.5 + 0.5) * w);
+                        const ry = Math.round((-proj.y * 0.5 + 0.5) * h);
+                        rem.lbl.wrap.style.display = 'flex';
+                        rem.lbl.wrap.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
+                    } else {
+                        rem.lbl.wrap.style.display = 'none';
+                    }
+                    const remLblText = `${p.hand_raised ? '✋ ' : ''}${p.name}${p.mic_on ? ' 🎙️' : ''}`;
+                    setLabelData(rem.lbl, remLblText, p.chat_message || '', p.emoji_reaction || '');
+                } else {
+                    rem.lbl.wrap.style.display = 'none';
+                }
             });
 
             remoteActors.forEach((rem, uid) => {
