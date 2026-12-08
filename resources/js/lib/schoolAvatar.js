@@ -291,10 +291,16 @@ export function updateSchoolAvatarAppearance(mesh, { accessory, accentColor }) {
 /**
  * Animates walking, sitting, hand-raising, and speaking ring smoothly.
  */
-export function updateSchoolAvatarPose(mesh, { moving, walkPhase, sitting, handRaised, speaking, nowMs }) {
+export function updateSchoolAvatarPose(mesh, { moving, walkPhase, sitting, handRaised, speaking, throwing = false, nowMs }) {
     const { ring, bodyRoot, legL, legR, armL, armR } = mesh.userData;
 
-    if (sitting) {
+    if (throwing) {
+        armL.rotation.x += (-Math.PI * 0.78 - armL.rotation.x) * 0.45;
+        armR.rotation.x += (-Math.PI * 0.78 - armR.rotation.x) * 0.45;
+        legL.rotation.x *= 0.78;
+        legR.rotation.x *= 0.78;
+        bodyRoot.position.y = 0.08;
+    } else if (sitting) {
         legL.rotation.x = -Math.PI * 0.45;
         legR.rotation.x = -Math.PI * 0.45;
         armL.rotation.x = -0.25;

@@ -77,12 +77,9 @@ export default function SpaceIndex({
     const [basketScore, setBasketScore] = useState(0);
     const [basketMeter, setBasketMeter] = useState(50);
     const [basketShotMsg, setBasketShotMsg] = useState('Tekan TEMBAK saat jarum di zona hijau!');
-    const [basketBall, setBasketBall] = useState({ x: 50, y: 84, scale: 1.1, rot: 0 });
-    const [basketSwish, setBasketSwish] = useState(false);
-    const [basketPopup, setBasketPopup] = useState(null);
+    const [basketLeaderboardOpen, setBasketLeaderboardOpen] = useState(false);
     const basketDirRef = useRef(1);
     const basketScoreRef = useRef(0);
-    const basketRafRef = useRef(0);
     const chatInputRef = useRef(null);
 
     const [uiState, setUiState] = useState({
@@ -257,6 +254,7 @@ export default function SpaceIndex({
             emojiExpiresAt: 0,
             pendingEmoji: null,
             accessory: meUser.accessory || 'none',
+            throwUntil: 0,
             walkPhase: 0,
             mesh: createSchoolAvatar({
                 role: meUser.role,
@@ -416,6 +414,14 @@ export default function SpaceIndex({
             },
             updateClaimedBadges(ids) {
                 campus.updateBadgeMeshes?.(ids);
+            },
+            throwBasketball3D(pts) {
+                const hoopX = localActor.x < -34 ? -45.55 : -22.45;
+                const desiredRot = Math.atan2(hoopX - localActor.x, 7 - localActor.z);
+                localActor.rotY = desiredRot;
+                localActor.fpsYaw = desiredRot;
+                localActor.throwUntil = Date.now() + 480;
+                campus.throwBasketball3D?.(localActor.x, localActor.z, pts);
             },
             onAlwaysFpsChange(enabled) {
                 if (enabled) {
@@ -847,6 +853,7 @@ export default function SpaceIndex({
                     sitting: Boolean(localActor.seatId),
                     handRaised: localActor.handRaised,
                     speaking: localSpk,
+                    throwing: Date.now() < localActor.throwUntil,
                     nowMs,
                 });
 
@@ -1188,25 +1195,19 @@ export default function SpaceIndex({
     }, [basketPlaying]);
 
     function startBasketGame() {
-        cancelAnimationFrame(basketRafRef.current);
         basketScoreRef.current = 0;
         basketDirRef.current = 1;
         setBasketScore(0);
         setBasketTimeLeft(30);
         setBasketMeter(20);
-        setBasketBall({ x: 50, y: 84, scale: 1.1, rot: 0 });
-        setBasketSwish(false);
-        setBasketPopup(null);
+        setBasketLeaderboardOpen(false);
         setBasketShotMsg('Tekan TEMBAK saat jarum di zona hijau!');
         setBasketPlaying(true);
     }
 
     function shootBasket() {
         if (!basketPlaying) return;
-        cancelAnimationFrame(basketRafRef.current);
-
-        const offset = basketMeter - 50;
-        const dist = Math.abs(offset);
+        const dist = Math.abs(basketMeter - 50);
         let pts = 0;
         if (dist <= 8) {
             pts = 3;
@@ -1218,61 +1219,14 @@ export default function SpaceIndex({
             setBasketShotMsg('😅 Meleset! Arahkan lebih dekat ke tengah');
         }
 
-        const startAt = performance.now();
-        const duration = 500;
-        let scored = false;
+        apiRef.current.throwBasketball3D?.(pts);
 
-        const step = (now) => {
-            const t = Math.min(1, (now - startAt) / duration);
-            const targetX = pts > 0 ? 50 + offset * 0.22 : 50 + offset * 0.85;
-            const x = 50 + (targetX - 50) * t;
-
-            // Parabolic arc toward hoop at y=28, then drop through net or bounce off
-            let y;
-            if (pts > 0) {
-                if (t < 0.65) {
-                    const u = t / 0.65;
-                    y = 84 - 56 * u - Math.sin(u * Math.PI) * 20;
-                } else {
-                    const u = (t - 0.65) / 0.35;
-                    y = 28 + 20 * u;
-                }
-            } else {
-                if (t < 0.6) {
-                    const u = t / 0.6;
-                    y = 84 - 54 * u - Math.sin(u * Math.PI) * 18;
-                } else {
-                    const u = (t - 0.6) / 0.4;
-                    y = 30 + u * u * 34;
-                }
-            }
-
-            const scale = 1.1 - 0.38 * Math.min(1, t * 1.15);
-            const rot = t * 540;
-            setBasketBall({ x, y, scale, rot });
-
-            if (!scored && t >= 0.65) {
-                scored = true;
-                if (pts > 0) {
-                    basketScoreRef.current += pts;
-                    setBasketScore(basketScoreRef.current);
-                    setBasketSwish(true);
-                    setBasketPopup({ text: pts === 3 ? '🔥 +3 SWISH!' : '🏀 +2', ok: true });
-                    setTimeout(() => setBasketSwish(false), 260);
-                } else {
-                    setBasketPopup({ text: '✕ Meleset', ok: false });
-                }
-                setTimeout(() => setBasketPopup(null), 550);
-            }
-
-            if (t < 1) {
-                basketRafRef.current = requestAnimationFrame(step);
-            } else {
-                setBasketBall({ x: 50, y: 84, scale: 1.1, rot: 0 });
-            }
-        };
-
-        basketRafRef.current = requestAnimationFrame(step);
+        if (pts > 0) {
+            setTimeout(() => {
+                basketScoreRef.current += pts;
+                setBasketScore(basketScoreRef.current);
+            }, 420);
+        }
     }
 
     const sameRoomParticipants = participantsState.filter((p) => p.room_slug === uiState.room);
@@ -2294,118 +2248,57 @@ export default function SpaceIndex({
                 </div>
             )}
 
-            {/* Mini-Game Basket Modal */}
+            {/* Mini-Game Basket HUD (transparan di atas dunia 3D agar avatar terlihat melempar bola) */}
             {basketModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-                    <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
-                        <div className="mb-3 flex items-center justify-between">
-                            <h2 className="text-base font-bold text-zinc-900">🏀 Mini-Game Basket SATRIA</h2>
+                <>
+                    <div className="pointer-events-auto fixed top-14 left-1/2 z-40 flex w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-zinc-950/90 px-4 py-2.5 text-white shadow-xl backdrop-blur">
+                        <div className="flex items-center gap-3">
+                            <div>
+                                <div className="text-[10px] uppercase tracking-wider text-zinc-400">Skor</div>
+                                <div className="text-lg font-black text-amber-400 leading-none">{basketScore}</div>
+                            </div>
+                            <div className="h-6 w-px bg-zinc-700" />
+                            <div>
+                                <div className="text-[10px] uppercase tracking-wider text-zinc-400">Waktu</div>
+                                <div className="text-lg font-black leading-none">{basketTimeLeft}d</div>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => setBasketLeaderboardOpen((v) => !v)}
+                                className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-amber-300 cursor-pointer hover:bg-zinc-700"
+                            >
+                                🏆 Skor
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => {
                                     setBasketPlaying(false);
                                     setBasketModalOpen(false);
                                 }}
-                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                                className="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 cursor-pointer hover:bg-zinc-700"
                             >
                                 ✕ Tutup
                             </button>
                         </div>
+                    </div>
 
-                        <div className="mb-3 flex items-center justify-between rounded-xl bg-zinc-900 px-4 py-2.5 text-white">
-                            <div>
-                                <div className="text-[10px] uppercase tracking-wider text-zinc-400">Skor</div>
-                                <div className="text-xl font-black text-amber-400">{basketScore}</div>
-                            </div>
-                            <div className="text-right">
-                                <div className="text-[10px] uppercase tracking-wider text-zinc-400">Waktu</div>
-                                <div className="text-xl font-black">{basketTimeLeft}d</div>
-                            </div>
-                        </div>
-
-                        <p className="mb-2 text-center text-xs font-semibold text-zinc-800">{basketShotMsg}</p>
-
-                        {/* Animated Basketball Court Stage */}
-                        <div className="relative mb-3 h-40 w-full overflow-hidden rounded-2xl border border-sky-200 bg-gradient-to-b from-sky-200 via-sky-100 to-amber-100">
-                            {/* Court floor */}
-                            <div className="absolute inset-x-0 bottom-0 h-11 border-t-2 border-amber-300 bg-amber-200/70" />
-
-                            {/* Backboard & Hoop */}
-                            <div
-                                className={`absolute top-3 left-1/2 -translate-x-1/2 transition-transform duration-150 ${
-                                    basketSwish ? 'scale-110' : 'scale-100'
-                                }`}
-                            >
-                                <div className="mx-auto flex h-12 w-20 items-end justify-center rounded-md border-2 border-zinc-800 bg-white/95 pb-1 shadow">
-                                    <div className="h-5 w-7 border-2 border-red-500" />
-                                </div>
-                                {/* Orange Rim */}
-                                <div className="mx-auto -mt-1 h-2 w-10 rounded-full border-2 border-orange-700 bg-orange-500 shadow" />
-                                {/* Net */}
-                                <div
-                                    className={`mx-auto h-6 w-8 border-x-2 border-b-2 border-dashed border-white/90 bg-white/25 transition-transform duration-150 ${
-                                        basketSwish ? 'scale-y-125' : ''
-                                    }`}
-                                    style={{ clipPath: 'polygon(0 0, 100% 0, 82% 100%, 18% 100%)' }}
-                                />
-                            </div>
-
-                            {/* Score Popup */}
-                            {basketPopup && (
-                                <div
-                                    className={`absolute top-5 right-4 rounded-full px-2.5 py-1 text-xs font-black shadow ${
-                                        basketPopup.ok ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white'
-                                    }`}
+                    {basketLeaderboardOpen && (
+                        <div className="fixed top-28 left-1/2 z-50 w-[calc(100%-24px)] max-w-sm -translate-x-1/2 rounded-2xl border border-orange-200 bg-white/95 p-4 shadow-2xl backdrop-blur">
+                            <div className="mb-2 flex items-center justify-between">
+                                <span className="text-xs font-bold text-orange-950">🏆 Top Skor Lapangan SATRIA</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setBasketLeaderboardOpen(false)}
+                                    className="text-xs text-zinc-500 cursor-pointer"
                                 >
-                                    {basketPopup.text}
-                                </div>
-                            )}
-
-                            {/* Animated Flying Basketball */}
-                            <div
-                                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-3xl select-none drop-shadow-md"
-                                style={{
-                                    left: `${basketBall.x}%`,
-                                    top: `${basketBall.y}%`,
-                                    transform: `translate(-50%, -50%) scale(${basketBall.scale}) rotate(${basketBall.rot}deg)`,
-                                }}
-                            >
-                                🏀
+                                    ✕
+                                </button>
                             </div>
-                        </div>
-
-                        {/* Power / Aim Meter */}
-                        <div className="relative mb-4 h-7 w-full overflow-hidden rounded-full border border-zinc-300 bg-zinc-100">
-                            <div className="absolute inset-y-0 left-[30%] w-[40%] bg-amber-200/80" />
-                            <div className="absolute inset-y-0 left-[42%] w-[16%] bg-emerald-400" />
-                            <div
-                                className="absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-full bg-zinc-950 shadow"
-                                style={{ left: `${basketMeter}%` }}
-                            />
-                        </div>
-
-                        {basketPlaying ? (
-                            <button
-                                type="button"
-                                onClick={shootBasket}
-                                className="mb-4 w-full rounded-xl bg-orange-600 py-3 text-sm font-black text-white shadow-md cursor-pointer active:scale-95 hover:bg-orange-500"
-                            >
-                                🏀 TEMBAK!
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                onClick={startBasketGame}
-                                className="mb-4 w-full rounded-xl bg-zinc-900 py-3 text-sm font-bold text-white cursor-pointer hover:bg-zinc-800"
-                            >
-                                {basketTimeLeft === 0 ? '🔄 Main Lagi (30 Detik)' : '▶️ Mulai Main (30 Detik)'}
-                            </button>
-                        )}
-
-                        <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3">
-                            <div className="mb-1.5 text-xs font-bold text-orange-950">🏆 Top Skor Lapangan SATRIA</div>
                             {basketLeaderboard.length === 0 ? (
-                                <p className="text-[11px] text-zinc-600">Belum ada skor tercatat. Jadilah yang pertama!</p>
+                                <p className="text-[11px] text-zinc-600">Belum ada skor tercatat.</p>
                             ) : (
                                 <div className="space-y-1 text-xs">
                                     {basketLeaderboard.map((row, idx) => (
@@ -2419,8 +2312,40 @@ export default function SpaceIndex({
                                 </div>
                             )}
                         </div>
+                    )}
+
+                    <div className="fixed bottom-16 left-1/2 z-40 w-[calc(100%-24px)] max-w-md -translate-x-1/2 rounded-2xl border border-zinc-200 bg-white/92 p-3 shadow-2xl backdrop-blur">
+                        <p className="mb-2 text-center text-xs font-bold text-zinc-900">{basketShotMsg}</p>
+
+                        {/* Power / Aim Meter */}
+                        <div className="relative mb-2.5 h-6 w-full overflow-hidden rounded-full border border-zinc-300 bg-zinc-100">
+                            <div className="absolute inset-y-0 left-[30%] w-[40%] bg-amber-200/80" />
+                            <div className="absolute inset-y-0 left-[42%] w-[16%] bg-emerald-400" />
+                            <div
+                                className="absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-full bg-zinc-950 shadow"
+                                style={{ left: `${basketMeter}%` }}
+                            />
+                        </div>
+
+                        {basketPlaying ? (
+                            <button
+                                type="button"
+                                onClick={shootBasket}
+                                className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-black text-white shadow-md cursor-pointer active:scale-95 hover:bg-orange-500"
+                            >
+                                🏀 LEMPAR BOLA!
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={startBasketGame}
+                                className="w-full rounded-xl bg-zinc-900 py-2.5 text-sm font-bold text-white cursor-pointer hover:bg-zinc-800"
+                            >
+                                {basketTimeLeft === 0 ? '🔄 Main Lagi (30 Detik)' : '▶️ Mulai Main (30 Detik)'}
+                            </button>
+                        )}
                     </div>
-                </div>
+                </>
             )}
         </div>
     );

@@ -812,6 +812,21 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         });
     }
 
+    let activeBallThrow = null;
+    function throwBasketball3D(fromX, fromZ, pts) {
+        const hoopX = fromX < -34 ? -45.55 : -22.45;
+        activeBallThrow = {
+            startAt: performance.now(),
+            duration: 680,
+            fromX,
+            fromZ,
+            hoopX,
+            hoopZ: 7,
+            pts,
+            missSide: fromZ >= 7 ? -1.4 : 1.4,
+        };
+    }
+
     function animateCampusProps(nowMs) {
         const t = nowMs * 0.0025;
         badgeMeshes.forEach((group, idx) => {
@@ -821,6 +836,52 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
                 gem.position.y = 1.35 + Math.sin(t * 1.4 + idx) * 0.14;
             }
         });
+
+        if (activeBallThrow) {
+            const elapsed = nowMs - activeBallThrow.startAt;
+            const p = Math.min(1, elapsed / activeBallThrow.duration);
+            const { fromX, fromZ, hoopX, hoopZ, pts, missSide } = activeBallThrow;
+
+            if (pts > 0) {
+                if (p < 0.7) {
+                    const u = p / 0.7;
+                    const bx = fromX + (hoopX - fromX) * u;
+                    const bz = fromZ + (hoopZ - fromZ) * u;
+                    const by = 1.35 + (2.78 - 1.35) * u + Math.sin(u * Math.PI) * 2.6;
+                    basketballMesh.position.set(bx, by, bz);
+                } else {
+                    const u = (p - 0.7) / 0.3;
+                    const bounce = Math.abs(Math.sin(u * Math.PI)) * 0.35 * (1 - u);
+                    basketballMesh.position.set(hoopX, Math.max(0.24, 2.78 - 2.54 * u + bounce), hoopZ);
+                }
+            } else {
+                const targetX = hoopX + (hoopX < -34 ? 0.9 : -0.9);
+                const targetZ = hoopZ + missSide;
+                if (p < 0.65) {
+                    const u = p / 0.65;
+                    basketballMesh.position.set(
+                        fromX + (targetX - fromX) * u,
+                        1.35 + (2.4 - 1.35) * u + Math.sin(u * Math.PI) * 2.2,
+                        fromZ + (targetZ - fromZ) * u
+                    );
+                } else {
+                    const u = (p - 0.65) / 0.35;
+                    basketballMesh.position.set(
+                        targetX + (hoopX < -34 ? 1.2 : -1.2) * u,
+                        Math.max(0.24, 2.4 - 2.16 * u * u),
+                        targetZ + missSide * 0.7 * u
+                    );
+                }
+            }
+
+            basketballMesh.rotation.x += 0.25;
+            basketballMesh.rotation.z += 0.15;
+
+            if (elapsed > activeBallThrow.duration + 1200) {
+                activeBallThrow = null;
+                basketballMesh.position.set(-34, 0.24, 7);
+            }
+        }
     }
 
     return {
@@ -832,6 +893,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         whiteboardMeshes,
         basketMeshes,
         badgeMeshes,
+        throwBasketball3D,
         updateBadgeMeshes,
         animateCampusProps,
         groundMeshes: [upperGround, lowerGround, gatePath],
