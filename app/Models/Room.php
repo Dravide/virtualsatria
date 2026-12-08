@@ -20,6 +20,9 @@ class Room extends Model
         'door_locked',
         'is_active',
         'whiteboard_content',
+        'learning_mode_active',
+        'learning_mode_type',
+        'learning_payload',
     ];
 
     /**
@@ -31,6 +34,8 @@ class Room extends Model
             'capacity' => 'integer',
             'door_locked' => 'boolean',
             'is_active' => 'boolean',
+            'learning_mode_active' => 'boolean',
+            'learning_payload' => 'array',
         ];
     }
 }

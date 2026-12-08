@@ -78,6 +78,22 @@ export default function SpaceIndex({
     const [basketMeter, setBasketMeter] = useState(50);
     const [basketShotMsg, setBasketShotMsg] = useState('Tekan TEMBAK saat jarum di zona hijau!');
     const [basketLeaderboardOpen, setBasketLeaderboardOpen] = useState(false);
+    const [learningStudioOpen, setLearningStudioOpen] = useState(false);
+    const [savingLearning, setSavingLearning] = useState(false);
+    const [learningForm, setLearningForm] = useState({
+        active: true,
+        type: 'board',
+        title: '',
+        board_text: '',
+        slide_url: '',
+        slide_notes: '',
+        quiz_question: '',
+        quiz_options: { a: '', b: '', c: '', d: '' },
+        quiz_correct: 'a',
+    });
+    const [boardMinimized, setBoardMinimized] = useState(false);
+    const [submittingQuizAnswer, setSubmittingQuizAnswer] = useState(false);
+    const [quizAnswerResult, setQuizAnswerResult] = useState(null);
     const basketDirRef = useRef(1);
     const basketScoreRef = useRef(0);
     const chatInputRef = useRef(null);
@@ -418,6 +434,10 @@ export default function SpaceIndex({
             updateClaimedBadges(ids) {
                 campus.updateBadgeMeshes?.(ids);
             },
+            focusBoardCamera() {
+                localActor.fpsYaw = Math.PI;
+                localActor.fpsPitch = 0.04;
+            },
             throwBasketball3D(pts) {
                 const hoopX = localActor.x < -34 ? -45.55 : -22.45;
                 const desiredRot = Math.atan2(hoopX - localActor.x, 7 - localActor.z);
@@ -683,7 +703,10 @@ export default function SpaceIndex({
                             const changed = Object.keys(data.rooms).some(
                                 (k) =>
                                     prev?.[k]?.door_locked !== data.rooms[k]?.door_locked ||
-                                    prev?.[k]?.whiteboard_content !== data.rooms[k]?.whiteboard_content
+                                    prev?.[k]?.whiteboard_content !== data.rooms[k]?.whiteboard_content ||
+                                    prev?.[k]?.learning_mode_active !== data.rooms[k]?.learning_mode_active ||
+                                    prev?.[k]?.learning_mode_type !== data.rooms[k]?.learning_mode_type ||
+                                    JSON.stringify(prev?.[k]?.learning_payload ?? null) !== JSON.stringify(data.rooms[k]?.learning_payload ?? null)
                             );
                             return changed ? data.rooms : prev;
                         });
@@ -1233,6 +1256,100 @@ export default function SpaceIndex({
                 basketScoreRef.current += pts;
                 setBasketScore(basketScoreRef.current);
             }, 420);
+        }
+    }
+
+    const currentRoomObj = roomsState?.[uiState.room];
+    const isLearningActive = Boolean(currentRoomObj?.learning_mode_active);
+    const isSeatedLearningFocus = isSiswa && isLearningActive && Boolean(uiState.seatId);
+
+    useEffect(() => {
+        if (isSeatedLearningFocus) {
+            setBoardMinimized(false);
+            apiRef.current.focusBoardCamera?.();
+        }
+    }, [isSeatedLearningFocus, currentRoomObj?.learning_mode_type, currentRoomObj?.learning_payload?.updated_at]);
+
+    useEffect(() => {
+        setQuizAnswerResult(null);
+    }, [currentRoomObj?.learning_payload?.quiz_question, uiState.room]);
+
+    function openLearningStudio() {
+        const rm = roomsState?.[uiState.room];
+        const p = rm?.learning_payload || {};
+        setLearningForm({
+            active: rm?.learning_mode_active ?? true,
+            type: rm?.learning_mode_type || 'board',
+            title: p.title || '',
+            board_text: p.board_text ?? rm?.whiteboard_content ?? '',
+            slide_url: p.slide_url || '',
+            slide_notes: p.slide_notes || '',
+            quiz_question: p.quiz_question || '',
+            quiz_options: {
+                a: p.quiz_options?.a || '',
+                b: p.quiz_options?.b || '',
+                c: p.quiz_options?.c || '',
+                d: p.quiz_options?.d || '',
+            },
+            quiz_correct: p.quiz_correct || 'a',
+        });
+        setLearningStudioOpen(true);
+    }
+
+    async function handleSaveLearningMode(e, overrideActive = null) {
+        if (e) e.preventDefault();
+        if (!roomsState?.[uiState.room]) return;
+        setSavingLearning(true);
+        const payloadToSend = {
+            ...learningForm,
+            active: overrideActive !== null ? overrideActive : learningForm.active,
+        };
+        try {
+            const res = await fetch(`/space/rooms/${uiState.room}/learning-mode`, {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify(payloadToSend),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setRoomsState((prev) => ({
+                    ...prev,
+                    [uiState.room]: {
+                        ...prev[uiState.room],
+                        learning_mode_active: data.learning_mode_active,
+                        learning_mode_type: data.learning_mode_type,
+                        learning_payload: data.learning_payload,
+                    },
+                }));
+                if (roomsRef.current?.[uiState.room]) {
+                    roomsRef.current[uiState.room].learning_mode_active = data.learning_mode_active;
+                    roomsRef.current[uiState.room].learning_mode_type = data.learning_mode_type;
+                    roomsRef.current[uiState.room].learning_payload = data.learning_payload;
+                }
+                setLearningStudioOpen(false);
+                setNotice(data.learning_mode_active ? '🎓 Learning Mode AKTIF — siswa duduk fokus ke board' : '🎓 Learning Mode dimatikan');
+                setTimeout(() => setNotice(null), 2600);
+            }
+        } finally {
+            setSavingLearning(false);
+        }
+    }
+
+    async function handleSubmitLearningAnswer(optKey) {
+        if (!roomsState?.[uiState.room] || submittingQuizAnswer) return;
+        setSubmittingQuizAnswer(true);
+        try {
+            const res = await fetch(`/space/rooms/${uiState.room}/learning-answer`, {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ answer: optKey }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setQuizAnswerResult({ answer: data.answer, correct: data.correct });
+            }
+        } finally {
+            setSubmittingQuizAnswer(false);
         }
     }
 
@@ -1797,6 +1914,19 @@ export default function SpaceIndex({
                                         📋 Papan Tulis
                                     </button>
                                 )}
+                                {currentRoomHasDoor && (
+                                    <button
+                                        type="button"
+                                        onClick={openLearningStudio}
+                                        className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                            isLearningActive
+                                                ? 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-500'
+                                                : 'border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100'
+                                        }`}
+                                    >
+                                        🎓 Learning Mode{isLearningActive ? ': ON' : ''}
+                                    </button>
+                                )}
                                 <button
                                     type="button"
                                     onClick={handleSummon}
@@ -2353,6 +2483,312 @@ export default function SpaceIndex({
                         )}
                     </div>
                 </>
+            )}
+
+            {/* Siswa Seated Focus Board Overlay (Learning Mode) */}
+            {isSeatedLearningFocus && (
+                boardMinimized ? (
+                    <button
+                        type="button"
+                        onClick={() => setBoardMinimized(false)}
+                        className="fixed top-14 left-1/2 z-40 -translate-x-1/2 rounded-full border border-indigo-400 bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-lg cursor-pointer hover:bg-indigo-500"
+                    >
+                        🎓 Buka Papan Belajar ({currentRoomObj?.name})
+                    </button>
+                ) : (
+                    <div className="fixed inset-x-3 top-14 z-40 mx-auto max-w-2xl rounded-2xl border border-zinc-700 bg-zinc-950/95 p-4 text-white shadow-2xl backdrop-blur-md">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+                            <div>
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                                    🎓 Learning Mode • {currentRoomObj?.name}
+                                    {currentRoomObj?.learning_payload?.teacher_name ? ` • ${currentRoomObj.learning_payload.teacher_name}` : ''}
+                                </div>
+                                <h2 className="text-sm font-bold text-white">
+                                    {currentRoomObj?.learning_payload?.title ||
+                                        (currentRoomObj?.learning_mode_type === 'slide'
+                                            ? 'Slide Materi'
+                                            : currentRoomObj?.learning_mode_type === 'quiz'
+                                              ? 'Soal / Kuis Kelas'
+                                              : 'Papan Tulis Kelas')}
+                                </h2>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => apiRef.current.toggleSit?.()}
+                                    className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 cursor-pointer hover:bg-zinc-700"
+                                >
+                                    🪑 Berdiri
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setBoardMinimized(true)}
+                                    className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 cursor-pointer hover:bg-zinc-700"
+                                >
+                                    Perkecil
+                                </button>
+                            </div>
+                        </div>
+
+                        {currentRoomObj?.learning_mode_type === 'board' && (
+                            <div className="max-h-72 overflow-y-auto whitespace-pre-line rounded-xl border border-emerald-800 bg-emerald-950 p-4 text-sm leading-relaxed text-emerald-50">
+                                {currentRoomObj?.learning_payload?.board_text || currentRoomObj?.whiteboard_content || 'Guru sedang menyiapkan materi di papan tulis...'}
+                            </div>
+                        )}
+
+                        {currentRoomObj?.learning_mode_type === 'slide' && (
+                            <div className="space-y-3">
+                                {currentRoomObj?.learning_payload?.slide_url && (
+                                    <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
+                                        {/\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(currentRoomObj.learning_payload.slide_url) ? (
+                                            <img
+                                                src={currentRoomObj.learning_payload.slide_url}
+                                                alt="Slide Materi"
+                                                className="max-h-64 w-full object-contain bg-black"
+                                            />
+                                        ) : (
+                                            <iframe
+                                                src={currentRoomObj.learning_payload.slide_url}
+                                                title="Slide Materi"
+                                                className="h-64 w-full border-0 bg-white"
+                                                allowFullScreen
+                                            />
+                                        )}
+                                    </div>
+                                )}
+                                {currentRoomObj?.learning_payload?.slide_notes && (
+                                    <div className="max-h-40 overflow-y-auto whitespace-pre-line rounded-xl border border-zinc-800 bg-zinc-900/90 p-3 text-xs leading-relaxed text-zinc-200">
+                                        {currentRoomObj.learning_payload.slide_notes}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {currentRoomObj?.learning_mode_type === 'quiz' && (
+                            <div className="space-y-3">
+                                <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3.5 text-sm font-semibold text-white">
+                                    {currentRoomObj?.learning_payload?.quiz_question || 'Menunggu soal dari guru...'}
+                                </div>
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                    {['a', 'b', 'c', 'd'].map((k) => {
+                                        const optText = currentRoomObj?.learning_payload?.quiz_options?.[k];
+                                        if (!optText) return null;
+                                        const myAns = quizAnswerResult || currentRoomObj?.learning_payload?.my_answer;
+                                        const selected = myAns?.answer === k;
+                                        return (
+                                            <button
+                                                key={k}
+                                                type="button"
+                                                disabled={submittingQuizAnswer}
+                                                onClick={() => handleSubmitLearningAnswer(k)}
+                                                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold cursor-pointer transition-colors ${
+                                                    selected
+                                                        ? myAns.is_correct || myAns.correct
+                                                            ? 'border-emerald-400 bg-emerald-600 text-white'
+                                                            : 'border-red-400 bg-red-600 text-white'
+                                                        : 'border-zinc-700 bg-zinc-900 text-zinc-100 hover:border-indigo-400 hover:bg-zinc-800'
+                                                }`}
+                                            >
+                                                <span className="uppercase font-bold">{k}.</span>
+                                                <span>{optText}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                {(quizAnswerResult || currentRoomObj?.learning_payload?.my_answer) && (
+                                    <div
+                                        className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                                            (quizAnswerResult?.correct ?? currentRoomObj?.learning_payload?.my_answer?.is_correct)
+                                                ? 'bg-emerald-900/80 text-emerald-200'
+                                                : 'bg-red-900/80 text-red-200'
+                                        }`}
+                                    >
+                                        {(quizAnswerResult?.correct ?? currentRoomObj?.learning_payload?.my_answer?.is_correct)
+                                            ? '✅ Jawaban kamu benar!'
+                                            : '❌ Jawaban belum tepat, kamu bisa memilih ulang jika guru mengizinkan.'}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )
+            )}
+
+            {/* Guru Learning Mode Studio Modal */}
+            {learningStudioOpen && isGuruOrAdmin && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <form onSubmit={(e) => handleSaveLearningMode(e)} className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <div>
+                                <h2 className="text-base font-bold text-zinc-900">🎓 Learning Mode — {uiState.roomName}</h2>
+                                <p className="text-[11px] text-zinc-500">Siswa yang duduk di ruangan ini otomatis fokus ke tampilan pilihan Anda.</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setLearningStudioOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5">
+                            <label className="flex items-center gap-2 text-xs font-semibold text-zinc-800 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={learningForm.active}
+                                    onChange={(e) => setLearningForm((f) => ({ ...f, active: e.target.checked }))}
+                                    className="h-4 w-4 accent-indigo-600"
+                                />
+                                Aktifkan Learning Mode untuk siswa yang duduk
+                            </label>
+                            {isLearningActive && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleSaveLearningMode(null, false)}
+                                    className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 cursor-pointer hover:bg-red-100"
+                                >
+                                    Matikan Sekarang
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-xl bg-zinc-100 p-1">
+                            {[
+                                { id: 'board', label: '📋 Papan Tulis' },
+                                { id: 'slide', label: '🖼️ Slide / Materi' },
+                                { id: 'quiz', label: '❓ Soal / Kuis' },
+                            ].map((tab) => (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setLearningForm((f) => ({ ...f, type: tab.id }))}
+                                    className={`rounded-lg py-2 text-xs font-semibold cursor-pointer ${
+                                        learningForm.type === tab.id ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        <input
+                            type="text"
+                            maxLength={140}
+                            value={learningForm.title}
+                            onChange={(e) => setLearningForm((f) => ({ ...f, title: e.target.value }))}
+                            placeholder="Judul materi / sesi (opsional)"
+                            className="mb-3 w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-zinc-900 focus:outline-none"
+                        />
+
+                        {learningForm.type === 'board' && (
+                            <textarea
+                                rows={6}
+                                maxLength={3000}
+                                value={learningForm.board_text}
+                                onChange={(e) => setLearningForm((f) => ({ ...f, board_text: e.target.value }))}
+                                placeholder="Tulis materi papan tulis untuk siswa yang duduk..."
+                                className="mb-3 w-full rounded-xl border border-zinc-200 bg-emerald-950 p-3.5 text-sm text-emerald-50 placeholder:text-emerald-400/60 focus:outline-none"
+                            />
+                        )}
+
+                        {learningForm.type === 'slide' && (
+                            <div className="mb-3 space-y-2.5">
+                                <input
+                                    type="url"
+                                    maxLength={500}
+                                    value={learningForm.slide_url}
+                                    onChange={(e) => setLearningForm((f) => ({ ...f, slide_url: e.target.value }))}
+                                    placeholder="URL Gambar / Embed Google Slides / PDF (opsional)"
+                                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-zinc-900 focus:outline-none"
+                                />
+                                <textarea
+                                    rows={4}
+                                    maxLength={2000}
+                                    value={learningForm.slide_notes}
+                                    onChange={(e) => setLearningForm((f) => ({ ...f, slide_notes: e.target.value }))}
+                                    placeholder="Poin-poin ringkasan slide..."
+                                    className="w-full rounded-xl border border-zinc-200 p-3 text-xs focus:border-zinc-900 focus:outline-none"
+                                />
+                            </div>
+                        )}
+
+                        {learningForm.type === 'quiz' && (
+                            <div className="mb-3 space-y-2">
+                                <textarea
+                                    rows={2}
+                                    maxLength={500}
+                                    value={learningForm.quiz_question}
+                                    onChange={(e) => setLearningForm((f) => ({ ...f, quiz_question: e.target.value }))}
+                                    placeholder="Tulis pertanyaan kuis untuk siswa..."
+                                    className="w-full rounded-xl border border-zinc-200 p-2.5 text-xs focus:border-zinc-900 focus:outline-none"
+                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                    {['a', 'b', 'c', 'd'].map((k) => (
+                                        <input
+                                            key={k}
+                                            type="text"
+                                            maxLength={180}
+                                            value={learningForm.quiz_options[k]}
+                                            onChange={(e) =>
+                                                setLearningForm((f) => ({
+                                                    ...f,
+                                                    quiz_options: { ...f.quiz_options, [k]: e.target.value },
+                                                }))
+                                            }
+                                            placeholder={`Opsi ${k.toUpperCase()}`}
+                                            className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs focus:border-zinc-900 focus:outline-none"
+                                        />
+                                    ))}
+                                </div>
+                                <select
+                                    value={learningForm.quiz_correct}
+                                    onChange={(e) => setLearningForm((f) => ({ ...f, quiz_correct: e.target.value }))}
+                                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                                >
+                                    <option value="a">Kunci Jawaban: A</option>
+                                    <option value="b">Kunci Jawaban: B</option>
+                                    <option value="c">Kunci Jawaban: C</option>
+                                    <option value="d">Kunci Jawaban: D</option>
+                                </select>
+
+                                {currentRoomObj?.learning_payload?.quiz_answers &&
+                                    Object.keys(currentRoomObj.learning_payload.quiz_answers).length > 0 && (
+                                        <div className="max-h-28 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-[11px]">
+                                            <div className="mb-1 font-bold text-zinc-700">
+                                                Jawaban Masuk ({Object.keys(currentRoomObj.learning_payload.quiz_answers).length}):
+                                            </div>
+                                            {Object.values(currentRoomObj.learning_payload.quiz_answers).map((ans) => (
+                                                <div key={ans.user_id} className="flex justify-between">
+                                                    <span>{ans.name}</span>
+                                                    <span className={ans.is_correct ? 'font-bold text-emerald-700' : 'font-bold text-red-600'}>
+                                                        {ans.answer.toUpperCase()} {ans.is_correct ? '✅' : '❌'}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                            </div>
+                        )}
+
+                        <div className="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setLearningStudioOpen(false)}
+                                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-700 cursor-pointer"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={savingLearning}
+                                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white cursor-pointer hover:bg-indigo-500 disabled:opacity-50"
+                            >
+                                {savingLearning ? 'Menyimpan...' : 'Tampilkan ke Board'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
             )}
         </div>
     );

@@ -259,25 +259,130 @@ class SpaceController extends Controller
         return response()->json(['summon' => $summon]);
     }
 
+    public function updateLearningMode(Request $request, Room $room): JsonResponse
+    {
+        abort_unless($request->user()->isGuru() || $request->user()->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'active' => ['required', 'boolean'],
+            'type' => ['required', 'string', 'in:board,slide,quiz'],
+            'title' => ['nullable', 'string', 'max:140'],
+            'board_text' => ['nullable', 'string', 'max:3000'],
+            'slide_url' => ['nullable', 'string', 'max:500'],
+            'slide_notes' => ['nullable', 'string', 'max:2000'],
+            'quiz_question' => ['nullable', 'string', 'max:500'],
+            'quiz_options' => ['nullable', 'array'],
+            'quiz_options.a' => ['nullable', 'string', 'max:180'],
+            'quiz_options.b' => ['nullable', 'string', 'max:180'],
+            'quiz_options.c' => ['nullable', 'string', 'max:180'],
+            'quiz_options.d' => ['nullable', 'string', 'max:180'],
+            'quiz_correct' => ['nullable', 'string', 'in:a,b,c,d'],
+        ]);
+
+        $prevPayload = is_array($room->learning_payload) ? $room->learning_payload : [];
+        $sameQuestion = ($prevPayload['quiz_question'] ?? '') === ($validated['quiz_question'] ?? '');
+
+        $payload = [
+            'title' => $validated['title'] ?? '',
+            'board_text' => $validated['board_text'] ?? '',
+            'slide_url' => $validated['slide_url'] ?? '',
+            'slide_notes' => $validated['slide_notes'] ?? '',
+            'quiz_question' => $validated['quiz_question'] ?? '',
+            'quiz_options' => [
+                'a' => $validated['quiz_options']['a'] ?? '',
+                'b' => $validated['quiz_options']['b'] ?? '',
+                'c' => $validated['quiz_options']['c'] ?? '',
+                'd' => $validated['quiz_options']['d'] ?? '',
+            ],
+            'quiz_correct' => $validated['quiz_correct'] ?? 'a',
+            'quiz_answers' => $sameQuestion ? ($prevPayload['quiz_answers'] ?? []) : [],
+            'teacher_name' => $request->user()->name,
+            'updated_at' => now()->toIso8601String(),
+        ];
+
+        $room->update([
+            'learning_mode_active' => $validated['active'],
+            'learning_mode_type' => $validated['type'],
+            'learning_payload' => $payload,
+            'whiteboard_content' => $validated['type'] === 'board'
+                ? ($validated['board_text'] ?? $room->whiteboard_content)
+                : $room->whiteboard_content,
+        ]);
+
+        return response()->json([
+            'slug' => $room->slug,
+            'learning_mode_active' => $room->learning_mode_active,
+            'learning_mode_type' => $room->learning_mode_type,
+            'learning_payload' => $room->learning_payload,
+        ]);
+    }
+
+    public function submitLearningAnswer(Request $request, Room $room): JsonResponse
+    {
+        $validated = $request->validate([
+            'answer' => ['required', 'string', 'in:a,b,c,d'],
+        ]);
+
+        if (! $room->learning_mode_active || $room->learning_mode_type !== 'quiz') {
+            return response()->json(['message' => 'Mode kuis sedang tidak aktif di ruangan ini.'], 422);
+        }
+
+        $user = $request->user();
+        $payload = is_array($room->learning_payload) ? $room->learning_payload : [];
+        $correctOption = $payload['quiz_correct'] ?? 'a';
+        $isCorrect = $validated['answer'] === $correctOption;
+
+        $answers = is_array($payload['quiz_answers'] ?? null) ? $payload['quiz_answers'] : [];
+        $answers[(string) $user->id] = [
+            'user_id' => $user->id,
+            'name' => $user->name,
+            'answer' => $validated['answer'],
+            'is_correct' => $isCorrect,
+        ];
+        $payload['quiz_answers'] = $answers;
+
+        $room->update(['learning_payload' => $payload]);
+
+        return response()->json([
+            'correct' => $isCorrect,
+            'answer' => $validated['answer'],
+        ]);
+    }
+
     /**
      * @return array<string, array<string, mixed>>
      */
     private function serializeRooms(): array
     {
+        $user = auth()->user();
+        $isSiswa = $user && $user->isSiswa();
+
         return Room::query()
             ->where('is_active', true)
             ->get()
-            ->mapWithKeys(fn (Room $room): array => [
-                $room->slug => [
-                    'id' => $room->id,
-                    'slug' => $room->slug,
-                    'name' => $room->name,
-                    'layout_type' => $room->layout_type,
-                    'capacity' => $room->capacity,
-                    'door_locked' => $room->door_locked,
-                    'whiteboard_content' => $room->whiteboard_content,
-                ],
-            ])
+            ->mapWithKeys(function (Room $room) use ($isSiswa, $user): array {
+                $payload = is_array($room->learning_payload) ? $room->learning_payload : null;
+                if ($isSiswa && $payload !== null) {
+                    $myAnswer = $payload['quiz_answers'][(string) $user->id] ?? null;
+                    unset($payload['quiz_correct'], $payload['quiz_answers']);
+                    $payload['my_answer'] = $myAnswer;
+                }
+
+                return [
+                    $room->slug => [
+                        'id' => $room->id,
+                        'slug' => $room->slug,
+                        'name' => $room->name,
+                        'layout_type' => $room->layout_type,
+                        'capacity' => $room->capacity,
+                        'door_locked' => $room->door_locked,
+                        'whiteboard_content' => $room->whiteboard_content,
+                        'learning_mode_active' => (bool) $room->learning_mode_active,
+                        'learning_mode_type' => $room->learning_mode_type ?? 'board',
+                        'learning_payload' => $payload,
+                    ],
+                ];
+            })
             ->all();
     }
 

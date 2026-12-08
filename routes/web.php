@@ -53,6 +53,8 @@ Route::middleware(['auth', 'role:admin,guru,siswa'])->group(function () {
     Route::post('/space/badges/{satriaBadge}/claim', [SpaceController::class, 'claimBadge'])->name('space.badges.claim');
     Route::post('/space/games/basket', [SpaceController::class, 'submitBasketScore'])->name('space.games.basket');
     Route::post('/space/rooms/{room:slug}/whiteboard', [SpaceController::class, 'updateWhiteboard'])->name('space.rooms.whiteboard');
+    Route::post('/space/rooms/{room:slug}/learning-mode', [SpaceController::class, 'updateLearningMode'])->name('space.rooms.learning-mode');
+    Route::post('/space/rooms/{room:slug}/learning-answer', [SpaceController::class, 'submitLearningAnswer'])->name('space.rooms.learning-answer');
     Route::post('/space/rooms/{room:slug}/toggle-door', [SpaceController::class, 'toggleDoor'])->name('space.rooms.toggle-door');
     Route::post('/space/students/{user}/toggle-mic', [SpaceController::class, 'toggleStudentMic'])->name('space.students.toggle-mic');
 

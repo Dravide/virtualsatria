@@ -401,3 +401,62 @@ it('requires correct quiz answer to claim satria badge and records basketball mi
         'score' => 24,
     ]);
 });
+
+it('allows teachers to configure per-room learning mode and students to submit quiz answers', function (): void {
+    $guru = User::factory()->guru()->create();
+    $siswa = User::factory()->siswa()->create();
+    $room = Room::factory()->create(['slug' => 'kelas-8a', 'name' => 'Kelas 8-A']);
+
+    // Siswa cannot toggle learning mode
+    $this->actingAs($siswa)
+        ->postJson("/space/rooms/{$room->slug}/learning-mode", [
+            'active' => true,
+            'type' => 'board',
+        ])
+        ->assertForbidden();
+
+    // Guru activates quiz learning mode for this room
+    $this->actingAs($guru)
+        ->postJson("/space/rooms/{$room->slug}/learning-mode", [
+            'active' => true,
+            'type' => 'quiz',
+            'title' => 'Kuis IPA',
+            'quiz_question' => 'Rumus kimia air adalah?',
+            'quiz_options' => [
+                'a' => 'CO2',
+                'b' => 'H2O',
+                'c' => 'O2',
+                'd' => 'NaCl',
+            ],
+            'quiz_correct' => 'b',
+        ])
+        ->assertOk()
+        ->assertJsonPath('learning_mode_active', true)
+        ->assertJsonPath('learning_mode_type', 'quiz');
+
+    // Siswa submits correct answer
+    $this->actingAs($siswa)
+        ->postJson("/space/rooms/{$room->slug}/learning-answer", ['answer' => 'b'])
+        ->assertOk()
+        ->assertJson([
+            'correct' => true,
+            'answer' => 'b',
+        ]);
+
+    // Sync hides quiz_correct from siswa while exposing my_answer
+    $syncResponse = $this->actingAs($siswa)
+        ->postJson('/space/sync', [
+            'room_slug' => 'kelas-8a',
+            'x' => 8,
+            'z' => -50,
+            'rot_y' => 0,
+            'seat_id' => 1,
+            'mic_on' => false,
+            'hand_raised' => false,
+        ])
+        ->assertOk();
+
+    $syncResponse->assertJsonPath('rooms.kelas-8a.learning_mode_active', true);
+    $syncResponse->assertJsonPath('rooms.kelas-8a.learning_payload.my_answer.answer', 'b');
+    expect($syncResponse->json('rooms.kelas-8a.learning_payload.quiz_correct'))->toBeNull();
+});
