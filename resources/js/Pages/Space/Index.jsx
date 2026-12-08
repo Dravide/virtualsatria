@@ -1,51 +1,9 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { buildCampusMap } from '../../lib/campusMap';
 import { CloudflareSfuAudioClient } from '../../lib/cloudflareSfu';
 import { createSchoolAvatar, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
-
-const PAIR_TABLES = [
-    { slug: 'meja-1', name: 'Meja Ngobrol 1 (2 Kursi)', x: 10, z: 11.5, radius: 2.2 },
-    { slug: 'meja-2', name: 'Meja Ngobrol 2 (2 Kursi)', x: 19, z: 11.5, radius: 2.2 },
-    { slug: 'meja-3', name: 'Meja Ngobrol 3 (2 Kursi)', x: 10, z: 18.5, radius: 2.2 },
-    { slug: 'meja-4', name: 'Meja Ngobrol 4 (2 Kursi)', x: 19, z: 18.5, radius: 2.2 },
-];
-
-const SHORT_ROOM_NAMES = {
-    kelas: 'Ruang Kelas',
-    media: 'Ruang Media',
-    gazebo: 'Gazebo',
-    'meja-1': 'Meja Ngobrol 1',
-    'meja-2': 'Meja Ngobrol 2',
-    'meja-3': 'Meja Ngobrol 3',
-    'meja-4': 'Meja Ngobrol 4',
-    hall: 'Koridor',
-    yard: 'Halaman',
-};
-
-const GAZEBO_POS = { x: -14, z: 15, radius: 4.7 };
-
-const ROOMS_META = {
-    kelas: {
-        name: 'Ruang Kelas (40 Kursi)',
-        capacity: 40,
-        openChat: false,
-        stage: { minX: -20, maxX: -10, minZ: -13.2, maxZ: -9.8 },
-    },
-    media: {
-        name: 'Ruang Media (20 Kursi)',
-        capacity: 20,
-        openChat: false,
-        stage: { minX: 10, maxX: 20, minZ: -13.2, maxZ: -10.2 },
-    },
-    gazebo: { name: 'Gazebo Halaman (10 Kursi)', capacity: 10, openChat: true },
-    'meja-1': { name: 'Meja Ngobrol 1 (2 Kursi)', capacity: 2, openChat: true },
-    'meja-2': { name: 'Meja Ngobrol 2 (2 Kursi)', capacity: 2, openChat: true },
-    'meja-3': { name: 'Meja Ngobrol 3 (2 Kursi)', capacity: 2, openChat: true },
-    'meja-4': { name: 'Meja Ngobrol 4 (2 Kursi)', capacity: 2, openChat: true },
-    hall: { name: 'Koridor Sekolah', capacity: 0, openChat: true },
-    yard: { name: 'Halaman Sekolah', capacity: 0, openChat: true },
-};
 
 function csrfHeaders() {
     const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -54,26 +12,6 @@ function csrfHeaders() {
         Accept: 'application/json',
         'X-CSRF-TOKEN': token,
     };
-}
-
-function getRoomOfCoord(x, z) {
-    if (x < -4 && z <= 6) return 'kelas';
-    if (x > 4 && z <= 6) return 'media';
-    if (x >= -4 && x <= 4 && z <= 7.5) return 'hall';
-    if (Math.hypot(x - GAZEBO_POS.x, z - GAZEBO_POS.z) <= GAZEBO_POS.radius) return 'gazebo';
-    for (const tbl of PAIR_TABLES) {
-        if (Math.hypot(x - tbl.x, z - tbl.z) <= tbl.radius) {
-            return tbl.slug;
-        }
-    }
-    return 'yard';
-}
-
-function isInStageCoord(x, z) {
-    const rm = getRoomOfCoord(x, z);
-    if (rm !== 'kelas' && rm !== 'media') return false;
-    const st = ROOMS_META[rm].stage;
-    return x >= st.minX && x <= st.maxX && z >= st.minZ && z <= st.maxZ;
 }
 
 export default function SpaceIndex({ rooms: initialRooms, participants: initialParticipants, sfuConfigured, clientToken }) {
@@ -90,6 +28,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
     const [roomsState, setRoomsState] = useState(initialRooms);
     const [participantsState, setParticipantsState] = useState(initialParticipants);
+    const [buildingsList, setBuildingsList] = useState([]);
     const [sfuSessionId, setSfuSessionId] = useState(null);
     const [sfuOpen, setSfuOpen] = useState(false);
     const [sfuError, setSfuError] = useState(null);
@@ -98,21 +37,24 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     const [speakerMenuOpen, setSpeakerMenuOpen] = useState(false);
     const [chatOpen, setChatOpen] = useState(false);
     const [chatInput, setChatInput] = useState('');
+    const [alwaysFps, setAlwaysFps] = useState(false);
     const [notice, setNotice] = useState(null);
     const chatInputRef = useRef(null);
 
     const [uiState, setUiState] = useState({
-        room: isGuruOrAdmin ? 'kelas' : 'yard',
+        room: isGuruOrAdmin ? 'panggung' : 'lapangan',
+        roomName: isGuruOrAdmin ? 'Panggung' : 'Lapangan SATRIA',
+        isTeacherRoom: false,
+        inFps: false,
         seatId: null,
-        micOn: isGuruOrAdmin,
+        micOn: true,
         micAllowed: isGuruOrAdmin,
         handRaised: false,
-        inStage: false,
-        filledSeats: 0,
     });
 
     const roomsRef = useRef(initialRooms);
     const participantsRef = useRef(initialParticipants);
+    const alwaysFpsRef = useRef(false);
     const lastParticipantsSigRef = useRef('');
     const lastUiSnapRef = useRef('');
     const sfuSessionRef = useRef(null);
@@ -126,6 +68,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     useEffect(() => {
         participantsRef.current = participantsState;
     }, [participantsState]);
+
+    useEffect(() => {
+        alwaysFpsRef.current = alwaysFps;
+        apiRef.current.onAlwaysFpsChange?.(alwaysFps);
+    }, [alwaysFps]);
 
     useEffect(() => {
         const client = new CloudflareSfuAudioClient({
@@ -150,15 +97,18 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
     }, [meUser.id]);
 
     useEffect(() => {
-        const rmMeta = ROOMS_META[uiState.room] || ROOMS_META.yard;
-        const canSpeakNowInner = isGuruOrAdmin || Boolean(rmMeta.openChat) || uiState.inStage || uiState.micAllowed;
+        const canSpeakNowInner = isGuruOrAdmin || !uiState.isTeacherRoom || uiState.micAllowed;
         sfuClientRef.current?.setMicEnabled(Boolean(canSpeakNowInner && uiState.micOn));
-    }, [uiState.micOn, uiState.room, uiState.inStage, uiState.micAllowed, isGuruOrAdmin]);
+    }, [uiState.micOn, uiState.isTeacherRoom, uiState.micAllowed, isGuruOrAdmin]);
 
     useEffect(() => {
-        const speakersInRoom = participantsState.filter(
-            (p) => p.user_id !== meUser.id && p.room_slug === uiState.room && p.mic_on
-        );
+        const speakersInRoom = participantsState.filter((p) => {
+            if (p.user_id === meUser.id || !p.mic_on) return false;
+            if (p.room_slug === uiState.room) return true;
+            // Panggung broadcasts directly to everyone in Lapangan SATRIA
+            if (uiState.room === 'lapangan' && p.room_slug === 'panggung') return true;
+            return false;
+        });
         sfuClientRef.current?.syncRemoteSpeakers(speakersInRoom);
     }, [participantsState, uiState.room, meUser.id]);
 
@@ -172,355 +122,25 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#CBE4F9');
 
-        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.5, 120);
-        camera.position.set(0, 16, 22);
+        const camera = new THREE.PerspectiveCamera(46, container.clientWidth / container.clientHeight, 0.5, 220);
+        camera.position.set(-34, 20, 23);
 
         const isMobileDevice = container.clientWidth < 768;
         const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
         renderer.setSize(container.clientWidth, container.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileDevice ? 1.5 : 2));
-        renderer.shadowMap.enabled = !isMobileDevice;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.enabled = false;
         container.innerHTML = '';
+        labelsLayer.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        scene.add(new THREE.AmbientLight(0xffffff, isMobileDevice ? 1.05 : 0.85));
-        const sun = new THREE.DirectionalLight(0xffffff, isMobileDevice ? 0.65 : 0.88);
-        sun.position.set(16, 28, 18);
-        sun.castShadow = !isMobileDevice;
-        sun.shadow.mapSize.set(2048, 2048);
-        sun.shadow.camera.left = -30;
-        sun.shadow.camera.right = 30;
-        sun.shadow.camera.top = 22;
-        sun.shadow.camera.bottom = -22;
+        scene.add(new THREE.AmbientLight(0xffffff, 0.94));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.65);
+        sun.position.set(30, 55, 35);
         scene.add(sun);
 
-        // Ground & Floors
-        const grass = new THREE.Mesh(
-            new THREE.PlaneGeometry(62, 46),
-            new THREE.MeshStandardMaterial({ color: '#BBF7D0', roughness: 0.95 })
-        );
-        grass.rotation.x = -Math.PI / 2;
-        grass.position.set(0, -0.02, 5);
-        grass.receiveShadow = true;
-        scene.add(grass);
-
-        const indoorFloor = new THREE.Mesh(
-            new THREE.PlaneGeometry(52, 20),
-            new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.85 })
-        );
-        indoorFloor.rotation.x = -Math.PI / 2;
-        indoorFloor.position.set(0, 0, -4);
-        indoorFloor.receiveShadow = true;
-        scene.add(indoorFloor);
-
-        const hallFloor = new THREE.Mesh(
-            new THREE.PlaneGeometry(8, 21.5),
-            new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.85 })
-        );
-        hallFloor.rotation.x = -Math.PI / 2;
-        hallFloor.position.set(0, 0.01, -3.25);
-        hallFloor.receiveShadow = true;
-        scene.add(hallFloor);
-
-        const pathMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(6, 17),
-            new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.9 })
-        );
-        pathMesh.rotation.x = -Math.PI / 2;
-        pathMesh.position.set(0, 0.01, 14.5);
-        pathMesh.receiveShadow = true;
-        scene.add(pathMesh);
-
-        // Walls
-        const wallColliders = [];
-        const wallMat = new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.7 });
-        function addWall(x, z, w, d, h = 2.5) {
-            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-            mesh.position.set(x, h / 2, z);
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            scene.add(mesh);
-            wallColliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
-        }
-
-        addWall(0, -14.2, 52.4, 0.4);
-        addWall(-26.2, -4, 0.4, 20.4);
-        addWall(26.2, -4, 0.4, 20.4);
-        addWall(-14.5, 6.2, 23.4, 0.4);
-        addWall(14.5, 6.2, 23.4, 0.4);
-        addWall(-4, -7.75, 0.35, 12.5);
-        addWall(-4, 4.1, 0.35, 4.2);
-        addWall(4, -7.75, 0.35, 12.5);
-        addWall(4, 4.1, 0.35, 4.2);
-
-        // 3D Doors
-        const doors = {
-            kelas: { x: -4, z: 0.25, w: 0.35, d: 3.5, pivotX: -4, pivotZ: -1.5, group: null, panel: null },
-            media: { x: 4, z: 0.25, w: 0.35, d: 3.5, pivotX: 4, pivotZ: -1.5, group: null, panel: null },
-        };
-        Object.entries(doors).forEach(([key, d]) => {
-            const pivot = new THREE.Group();
-            pivot.position.set(d.pivotX, 0, d.pivotZ);
-            const panel = new THREE.Mesh(
-                new THREE.BoxGeometry(0.28, 2.4, d.d),
-                new THREE.MeshStandardMaterial({ color: '#16A34A', roughness: 0.5 })
-            );
-            panel.position.set(0, 1.2, d.d / 2);
-            panel.castShadow = true;
-            panel.receiveShadow = true;
-            pivot.add(panel);
-            scene.add(pivot);
-            d.group = pivot;
-            d.panel = panel;
-        });
-
-        // Seats
-        const seats = [];
-        let nextSeatId = 1;
-
-        // Ruang Kelas (40 seats: 5 rows x 8 cols)
-        const kCarpet = new THREE.Mesh(
-            new THREE.PlaneGeometry(11, 3.4),
-            new THREE.MeshStandardMaterial({ color: '#FFE4F0', roughness: 0.85 })
-        );
-        kCarpet.rotation.x = -Math.PI / 2;
-        kCarpet.position.set(-15, 0.02, -11.5);
-        kCarpet.receiveShadow = true;
-        scene.add(kCarpet);
-
-        const board = new THREE.Mesh(
-            new THREE.BoxGeometry(7.2, 1.6, 0.14),
-            new THREE.MeshStandardMaterial({ color: '#021A54', roughness: 0.4 })
-        );
-        board.position.set(-15, 1.45, -13.9);
-        scene.add(board);
-
-        const tDesk = new THREE.Mesh(
-            new THREE.BoxGeometry(2.2, 0.72, 0.9),
-            new THREE.MeshStandardMaterial({ color: '#94A3B8' })
-        );
-        tDesk.position.set(-9.8, 0.36, -11.8);
-        tDesk.castShadow = true;
-        scene.add(tDesk);
-
-        const colXs = [-22.5, -20.5, -18.5, -16.5, -13.5, -11.5, -9.5, -7.5];
-        const rowZs = [-7.0, -4.5, -2.0, 0.5, 3.0];
-        rowZs.forEach((sz) => {
-            colXs.forEach((sx) => {
-                const desk = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.3, 0.62, 0.65),
-                    new THREE.MeshStandardMaterial({ color: '#CBD5E1' })
-                );
-                desk.position.set(sx, 0.31, sz - 0.62);
-                desk.castShadow = true;
-                scene.add(desk);
-
-                const chair = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.78, 0.38, 0.78),
-                    new THREE.MeshStandardMaterial({ color: '#FFCEE3' })
-                );
-                chair.position.set(sx, 0.19, sz);
-                chair.castShadow = true;
-                chair.userData = { seatId: nextSeatId };
-                scene.add(chair);
-
-                seats.push({ id: nextSeatId++, room: 'kelas', x: sx, z: sz, rotY: Math.PI, mesh: chair });
-            });
-        });
-
-        // Ruang Media (20 seats around 1 circular table)
-        const mCarpet = new THREE.Mesh(
-            new THREE.PlaneGeometry(10, 3.0),
-            new THREE.MeshStandardMaterial({ color: '#DBEAFE', roughness: 0.85 })
-        );
-        mCarpet.rotation.x = -Math.PI / 2;
-        mCarpet.position.set(15, 0.02, -11.7);
-        mCarpet.receiveShadow = true;
-        scene.add(mCarpet);
-
-        const mediaScreen = new THREE.Mesh(
-            new THREE.BoxGeometry(8.5, 2.0, 0.16),
-            new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.3 })
-        );
-        mediaScreen.position.set(15, 1.55, -13.9);
-        scene.add(mediaScreen);
-
-        const outerTable = new THREE.Mesh(
-            new THREE.CylinderGeometry(5.3, 5.3, 0.68, 40),
-            new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.6 })
-        );
-        outerTable.position.set(15, 0.34, -2.5);
-        outerTable.castShadow = true;
-        outerTable.receiveShadow = true;
-        scene.add(outerTable);
-
-        const innerHub = new THREE.Mesh(
-            new THREE.CylinderGeometry(2.4, 2.4, 0.72, 32),
-            new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.4 })
-        );
-        innerHub.position.set(15, 0.36, -2.5);
-        scene.add(innerHub);
-
-        wallColliders.push({ minX: 15 - 5.1, maxX: 15 + 5.1, minZ: -2.5 - 5.1, maxZ: -2.5 + 5.1 });
-
-        for (let i = 0; i < 20; i++) {
-            const angle = (i / 20) * Math.PI * 2;
-            const sx = 15 + Math.cos(angle) * 6.2;
-            const sz = -2.5 + Math.sin(angle) * 6.2;
-            const rotY = Math.atan2(15 - sx, -2.5 - sz);
-
-            const chair = new THREE.Mesh(
-                new THREE.BoxGeometry(0.8, 0.38, 0.8),
-                new THREE.MeshStandardMaterial({ color: '#93C5FD' })
-            );
-            chair.position.set(sx, 0.19, sz);
-            chair.rotation.y = rotY;
-            chair.castShadow = true;
-            chair.userData = { seatId: nextSeatId };
-            scene.add(chair);
-
-            seats.push({ id: nextSeatId++, room: 'media', x: sx, z: sz, rotY, mesh: chair });
-        }
-
-        // ============================================================
-        // 3. GAZEBO HALAMAN (10 KURSI MELINGKAR)
-        // ============================================================
-        const gzDeck = new THREE.Mesh(
-            new THREE.CylinderGeometry(GAZEBO_POS.radius, GAZEBO_POS.radius + 0.15, 0.14, 8),
-            new THREE.MeshStandardMaterial({ color: '#D97706', roughness: 0.75 })
-        );
-        gzDeck.position.set(GAZEBO_POS.x, 0.07, GAZEBO_POS.z);
-        gzDeck.receiveShadow = true;
-        scene.add(gzDeck);
-
-        const gzPillarMat = new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.7 });
-        for (let i = 0; i < 8; i++) {
-            const pAngle = (i / 8) * Math.PI * 2 + Math.PI / 8;
-            const px = GAZEBO_POS.x + Math.cos(pAngle) * 4.3;
-            const pz = GAZEBO_POS.z + Math.sin(pAngle) * 4.3;
-            const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.1, 8), gzPillarMat);
-            pillar.position.set(px, 1.62, pz);
-            pillar.castShadow = true;
-            scene.add(pillar);
-        }
-
-        const gzRoof = new THREE.Mesh(
-            new THREE.ConeGeometry(5.3, 1.7, 8),
-            new THREE.MeshStandardMaterial({ color: '#9A3412', roughness: 0.65 })
-        );
-        gzRoof.position.set(GAZEBO_POS.x, 4.0, GAZEBO_POS.z);
-        gzRoof.rotation.y = Math.PI / 8;
-        gzRoof.castShadow = true;
-        scene.add(gzRoof);
-
-        const gzTable = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.75, 1.75, 0.68, 24),
-            new THREE.MeshStandardMaterial({ color: '#92400E', roughness: 0.6 })
-        );
-        gzTable.position.set(GAZEBO_POS.x, 0.42, GAZEBO_POS.z);
-        gzTable.castShadow = true;
-        scene.add(gzTable);
-        wallColliders.push({
-            minX: GAZEBO_POS.x - 1.55,
-            maxX: GAZEBO_POS.x + 1.55,
-            minZ: GAZEBO_POS.z - 1.55,
-            maxZ: GAZEBO_POS.z + 1.55,
-        });
-
-        for (let i = 0; i < 10; i++) {
-            const angle = (i / 10) * Math.PI * 2;
-            const sx = GAZEBO_POS.x + Math.cos(angle) * 3.0;
-            const sz = GAZEBO_POS.z + Math.sin(angle) * 3.0;
-            const rotY = Math.atan2(GAZEBO_POS.x - sx, GAZEBO_POS.z - sz);
-
-            const chair = new THREE.Mesh(
-                new THREE.BoxGeometry(0.78, 0.38, 0.78),
-                new THREE.MeshStandardMaterial({ color: '#FDE68A' })
-            );
-            chair.position.set(sx, 0.28, sz);
-            chair.rotation.y = rotY;
-            chair.castShadow = true;
-            chair.userData = { seatId: nextSeatId };
-            scene.add(chair);
-
-            seats.push({ id: nextSeatId++, room: 'gazebo', x: sx, z: sz, rotY, mesh: chair });
-        }
-
-        // ============================================================
-        // 4. MEJA NGOBROL BERDUA (4 MEJA x 2 KURSI DI HALAMAN)
-        // ============================================================
-        PAIR_TABLES.forEach((tbl, idx) => {
-            const padMesh = new THREE.Mesh(
-                new THREE.CylinderGeometry(tbl.radius, tbl.radius, 0.05, 28),
-                new THREE.MeshStandardMaterial({ color: '#FEF3C7', roughness: 0.9 })
-            );
-            padMesh.position.set(tbl.x, 0.025, tbl.z);
-            padMesh.receiveShadow = true;
-            scene.add(padMesh);
-
-            const tTop = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.72, 0.72, 0.66, 20),
-                new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.6 })
-            );
-            tTop.position.set(tbl.x, 0.36, tbl.z);
-            tTop.castShadow = true;
-            scene.add(tTop);
-
-            const pole = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.06, 0.06, 2.7, 8),
-                new THREE.MeshStandardMaterial({ color: '#CBD5E1' })
-            );
-            pole.position.set(tbl.x, 1.38, tbl.z);
-            scene.add(pole);
-
-            const umbrellaColors = ['#FB7185', '#38BDF8', '#34D399', '#A78BFA'];
-            const umbrella = new THREE.Mesh(
-                new THREE.ConeGeometry(1.65, 0.65, 12),
-                new THREE.MeshStandardMaterial({ color: umbrellaColors[idx % 4], roughness: 0.6 })
-            );
-            umbrella.position.set(tbl.x, 2.85, tbl.z);
-            umbrella.castShadow = true;
-            scene.add(umbrella);
-
-            wallColliders.push({
-                minX: tbl.x - 0.6,
-                maxX: tbl.x + 0.6,
-                minZ: tbl.z - 0.6,
-                maxZ: tbl.z + 0.6,
-            });
-
-            // 2 chairs facing each other (left & right of the small round table)
-            [
-                { dx: -1.25, rotY: Math.PI / 2 },
-                { dx: 1.25, rotY: -Math.PI / 2 },
-            ].forEach(({ dx, rotY }) => {
-                const sx = tbl.x + dx;
-                const sz = tbl.z;
-                const chair = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.74, 0.38, 0.74),
-                    new THREE.MeshStandardMaterial({ color: '#FED7AA' })
-                );
-                chair.position.set(sx, 0.22, sz);
-                chair.rotation.y = rotY;
-                chair.castShadow = true;
-                chair.userData = { seatId: nextSeatId };
-                scene.add(chair);
-
-                seats.push({ id: nextSeatId++, room: tbl.slug, x: sx, z: sz, rotY, mesh: chair });
-            });
-        });
-
-        // Courtyard Trees
-        [[-23, 8.5], [-23, 21.5], [-5.5, 21.5], [5.5, 8.5], [24, 15.0]].forEach(([tx, tz]) => {
-            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.32, 1.2, 6), new THREE.MeshStandardMaterial({ color: '#92400E' }));
-            trunk.position.set(tx, 0.6, tz);
-            trunk.castShadow = true;
-            const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.4, 7), new THREE.MeshStandardMaterial({ color: '#16A34A' }));
-            leaves.position.set(tx, 2.2, tz);
-            leaves.castShadow = true;
-            scene.add(trunk, leaves);
-        });
+        const campus = buildCampusMap(scene, labelsLayer);
+        setBuildingsList(campus.buildings);
 
         function createLabelWrap(isMe) {
             const wrap = document.createElement('div');
@@ -552,24 +172,27 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             }
         }
 
-        const spawnOffsetX = ((meUser.id % 5) - 2) * 0.9;
+        const spawnOffsetX = ((meUser.id % 5) - 2) * 1.1;
         const localActor = {
             user_id: meUser.id,
             name: meUser.name,
             gender: meUser.gender || 'L',
             role: meUser.role,
             color: meUser.avatar_color || '#FF85BB',
-            x: isGuruOrAdmin ? -15 : spawnOffsetX,
-            z: isGuruOrAdmin ? -11.5 : 10.5,
-            rotY: isGuruOrAdmin ? 0 : Math.PI,
+            x: isGuruOrAdmin ? 5 : -34 + spawnOffsetX,
+            z: isGuruOrAdmin ? 3 : 7,
+            rotY: isGuruOrAdmin ? -Math.PI / 2 : Math.PI,
+            fpsYaw: isGuruOrAdmin ? -Math.PI / 2 : Math.PI,
+            fpsPitch: -0.04,
+            wasInFps: false,
             seatId: null,
             pendingSeatId: null,
             targetX: null,
             targetZ: null,
-            micOn: isGuruOrAdmin || Boolean(ROOMS_META[isGuruOrAdmin ? 'kelas' : 'yard']?.openChat),
+            micOn: true,
             micAllowed: isGuruOrAdmin,
             userMutedOpen: false,
-            lastRoom: isGuruOrAdmin ? 'kelas' : 'yard',
+            lastRoom: isGuruOrAdmin ? 'panggung' : 'lapangan',
             handRaised: false,
             chatMessage: '',
             chatExpiresAt: 0,
@@ -582,66 +205,56 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
         const remoteActors = new Map();
 
-        function collidesWall(nx, nz) {
-            const pad = 0.45;
-            if (nx < -25.6 || nx > 25.6 || nz < -13.6 || nz > 23.6) return true;
-            if (wallColliders.some((w) => nx + pad > w.minX && nx - pad < w.maxX && nz + pad > w.minZ && nz - pad < w.maxZ)) {
-                return true;
-            }
-            for (const key of ['kelas', 'media']) {
-                const d = doors[key];
-                const locked = Boolean(roomsRef.current?.[key]?.door_locked);
-                if (locked && nx + pad > d.x - d.w / 2 && nx - pad < d.x + d.w / 2 && nz + pad > d.z - d.d / 2 && nz - pad < d.z + d.d / 2) {
-                    return true;
-                }
-            }
-            return false;
+        function canLocalSpeak() {
+            const b = campus.getBuildingAt(localActor.x, localActor.z);
+            if (isGuruOrAdmin) return true;
+            if (!campus.isTeacherControlledRoom(b)) return true;
+            return Boolean(localActor.micAllowed);
         }
 
-        function canLocalSpeak() {
-            const rm = getRoomOfCoord(localActor.x, localActor.z);
-            if (isGuruOrAdmin) return true;
-            if (ROOMS_META[rm]?.openChat) return true;
-            return isInStageCoord(localActor.x, localActor.z) || localActor.micAllowed;
+        function checkFps(b) {
+            return alwaysFpsRef.current || campus.isFpsRoom(b);
         }
 
         function pushUiSnapshot() {
-            const rm = getRoomOfCoord(localActor.x, localActor.z);
-            const inStage = isInStageCoord(localActor.x, localActor.z);
-            const isOpenChat = Boolean(ROOMS_META[rm]?.openChat);
+            const b = campus.getBuildingAt(localActor.x, localActor.z);
+            const rm = b?.slug || 'yard';
+            const roomName = b?.name || 'Halaman / Koridor';
+            const isTeacherRoom = campus.isTeacherControlledRoom(b);
+            const inFps = checkFps(b);
+
+            if (inFps && !localActor.wasInFps) {
+                localActor.fpsYaw = localActor.rotY;
+                localActor.fpsPitch = -0.04;
+            }
+            localActor.wasInFps = inFps;
 
             if (isSiswa && rm !== localActor.lastRoom) {
-                const prevOpenChat = Boolean(ROOMS_META[localActor.lastRoom]?.openChat);
+                const prevB = campus.buildings.find((item) => item.slug === localActor.lastRoom);
+                const prevTeacher = campus.isTeacherControlledRoom(prevB);
                 localActor.lastRoom = rm;
-                if (isOpenChat) {
-                    if (!prevOpenChat) {
-                        localActor.userMutedOpen = false;
-                    }
-                    if (!localActor.userMutedOpen) {
-                        localActor.micOn = true;
-                    }
+
+                if (!isTeacherRoom) {
+                    if (prevTeacher) localActor.userMutedOpen = false;
+                    if (!localActor.userMutedOpen) localActor.micOn = true;
                 } else {
-                    localActor.micOn = inStage ? true : Boolean(localActor.micAllowed);
+                    localActor.micOn = Boolean(localActor.micAllowed);
                 }
             }
 
-            const occupiedSet = new Set(participantsRef.current.map((p) => p.seat_id).filter(Boolean));
-            if (localActor.seatId) occupiedSet.add(localActor.seatId);
-            const roomSeats = seats.filter((s) => s.room === rm);
-            const filledSeats = roomSeats.filter((s) => occupiedSet.has(s.id)).length;
-
-            const sig = `${rm}|${localActor.seatId ?? ''}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}|${inStage ? 1 : 0}|${filledSeats}`;
+            const sig = `${rm}|${isTeacherRoom ? 1 : 0}|${inFps ? 1 : 0}|${localActor.seatId ?? ''}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}`;
             if (sig === lastUiSnapRef.current) return;
             lastUiSnapRef.current = sig;
 
             setUiState({
                 room: rm,
+                roomName,
+                isTeacherRoom,
+                inFps,
                 seatId: localActor.seatId,
                 micOn: localActor.micOn,
                 micAllowed: localActor.micAllowed,
                 handRaised: localActor.handRaised,
-                inStage,
-                filledSeats,
             });
         }
 
@@ -656,38 +269,27 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             localActor.x = seat.x;
             localActor.z = seat.z;
             localActor.rotY = seat.rotY;
+            localActor.fpsYaw = seat.rotY;
+            localActor.fpsPitch = -0.02;
             localActor.targetX = null;
             localActor.targetZ = null;
-            if (isSiswa && !localActor.micAllowed) localActor.micOn = false;
             pushUiSnapshot();
         }
 
         function toggleSitNearest() {
             if (localActor.seatId) {
-                const rm = getRoomOfCoord(localActor.x, localActor.z);
                 standUpLocal();
-                if (rm === 'media') {
-                    const angle = Math.atan2(localActor.z - -2.5, localActor.x - 15);
-                    localActor.x = 15 + Math.cos(angle) * 7.2;
-                    localActor.z = -2.5 + Math.sin(angle) * 7.2;
-                } else if (rm === 'gazebo') {
-                    const angle = Math.atan2(localActor.z - GAZEBO_POS.z, localActor.x - GAZEBO_POS.x);
-                    localActor.x = GAZEBO_POS.x + Math.cos(angle) * 3.9;
-                    localActor.z = GAZEBO_POS.z + Math.sin(angle) * 3.9;
-                } else {
-                    localActor.z += 0.95;
-                }
+                localActor.z += 0.85;
                 pushUiSnapshot();
                 return;
             }
             const occupied = new Set(participantsRef.current.map((p) => p.seat_id).filter(Boolean));
-            const myRoom = getRoomOfCoord(localActor.x, localActor.z);
             let nearest = null;
             let best = Infinity;
-            seats.forEach((s) => {
-                if (!occupied.has(s.id) && (myRoom === s.room || Math.hypot(localActor.x - s.x, localActor.z - s.z) < 6)) {
+            campus.seats.forEach((s) => {
+                if (!occupied.has(s.id)) {
                     const d = Math.hypot(localActor.x - s.x, localActor.z - s.z);
-                    if (d < best) {
+                    if (d < 8 && d < best) {
                         best = d;
                         nearest = s;
                     }
@@ -701,9 +303,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         }
 
         apiRef.current = {
-            teleport(dest) {
-                if (isSiswa && roomsRef.current?.[dest]?.door_locked) {
-                    setNotice(`🔒 Pintu ${ROOMS_META[dest].name} ditutup Guru`);
+            teleport(slug) {
+                const b = campus.buildings.find((item) => item.slug === slug);
+                if (!b) return;
+                if (isSiswa && roomsRef.current?.[slug]?.door_locked) {
+                    setNotice(`🔒 Pintu ${b.name} ditutup Guru`);
                     setTimeout(() => setNotice(null), 1800);
                     return;
                 }
@@ -711,19 +315,15 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 localActor.pendingSeatId = null;
                 localActor.targetX = null;
                 localActor.targetZ = null;
-                if (dest === 'yard') { localActor.x = 0; localActor.z = 10.5; }
-                if (dest === 'hall') { localActor.x = 0; localActor.z = 0; }
-                if (dest === 'kelas') { localActor.x = -15; localActor.z = 4.5; }
-                if (dest === 'media') { localActor.x = 15; localActor.z = 4.8; }
-                if (dest === 'gazebo') { localActor.x = GAZEBO_POS.x; localActor.z = GAZEBO_POS.z + 4.1; }
-                if (dest === 'meja-1') { localActor.x = 10; localActor.z = 13.3; }
+                localActor.x = b.spawnX;
+                localActor.z = b.spawnZ;
                 pushUiSnapshot();
             },
             toggleMic() {
                 if (!canLocalSpeak()) return;
                 localActor.micOn = !localActor.micOn;
-                const rm = getRoomOfCoord(localActor.x, localActor.z);
-                if (isSiswa && ROOMS_META[rm]?.openChat) {
+                const b = campus.getBuildingAt(localActor.x, localActor.z);
+                if (isSiswa && !campus.isTeacherControlledRoom(b)) {
                     localActor.userMutedOpen = !localActor.micOn;
                 }
                 pushUiSnapshot();
@@ -734,30 +334,17 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 pushUiSnapshot();
             },
             toggleSit: toggleSitNearest,
-            goStage() {
-                const rm = getRoomOfCoord(localActor.x, localActor.z);
-                standUpLocal();
-                localActor.pendingSeatId = null;
-                if (rm === 'media') {
-                    localActor.targetX = 15;
-                    localActor.targetZ = -11.5;
-                } else {
-                    localActor.targetX = -15;
-                    localActor.targetZ = -11.5;
-                }
-            },
-            getCurrentRoom() {
-                return getRoomOfCoord(localActor.x, localActor.z);
-            },
-            getSideRoomForDoor() {
-                const rm = getRoomOfCoord(localActor.x, localActor.z);
-                if (rm === 'media' || localActor.x > 0) return 'media';
-                return 'kelas';
-            },
             showLocalChat(text) {
                 localActor.chatMessage = text;
                 localActor.chatExpiresAt = Date.now() + 10000;
                 localActor.pendingChat = text;
+            },
+            onAlwaysFpsChange(enabled) {
+                if (enabled) {
+                    localActor.fpsYaw = localActor.rotY;
+                    localActor.fpsPitch = -0.04;
+                }
+                pushUiSnapshot();
             },
         };
 
@@ -767,23 +354,21 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         let joyActive = false;
         let joyDx = 0;
         let joyDz = 0;
-        const joyMaxR = 32;
+        const joyMaxR = 28;
 
         function updateJoystick(clientX, clientY) {
             if (!joystickZone || !joystickKnob) return;
             const rect = joystickZone.getBoundingClientRect();
-            const cx = rect.left + rect.width / 2;
-            const cy = rect.top + rect.height / 2;
-            let dx = clientX - cx;
-            let dy = clientY - cy;
+            let dx = clientX - (rect.left + rect.width / 2);
+            let dy = clientY - (rect.top + rect.height / 2);
             const dist = Math.hypot(dx, dy);
             if (dist > joyMaxR) {
                 dx = (dx / dist) * joyMaxR;
                 dy = (dy / dist) * joyMaxR;
             }
             joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-            joyDx = Math.abs(dx) < 5 ? 0 : dx / joyMaxR;
-            joyDz = Math.abs(dy) < 5 ? 0 : dy / joyMaxR;
+            joyDx = Math.abs(dx) < 4 ? 0 : dx / joyMaxR;
+            joyDz = Math.abs(dy) < 4 ? 0 : dy / joyMaxR;
         }
         function resetJoystick() {
             joyActive = false;
@@ -807,27 +392,56 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             e.stopPropagation();
             resetJoystick();
         };
-
         joystickZone?.addEventListener('pointerdown', onJoyDown);
         joystickZone?.addEventListener('pointermove', onJoyMove);
         joystickZone?.addEventListener('pointerup', onJoyUp);
         joystickZone?.addEventListener('pointercancel', resetJoystick);
 
-        // Raycaster click / tap
+        // Drag-to-look in FPS + Tap-to-walk/sit
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
+        let lookDragging = false;
+        let lookMoved = false;
+        let lookLastX = 0;
+        let lookLastY = 0;
+
+        const onCanvasPointerDown = (e) => {
+            lookDragging = true;
+            lookMoved = false;
+            lookLastX = e.clientX;
+            lookLastY = e.clientY;
+        };
+        const onWindowPointerMove = (e) => {
+            if (!lookDragging) return;
+            const ddx = e.clientX - lookLastX;
+            const ddy = e.clientY - lookLastY;
+            if (Math.hypot(ddx, ddy) > 4) lookMoved = true;
+            lookLastX = e.clientX;
+            lookLastY = e.clientY;
+
+            const curB = campus.getBuildingAt(localActor.x, localActor.z);
+            if (checkFps(curB)) {
+                localActor.fpsYaw -= ddx * 0.0055;
+                localActor.fpsPitch = Math.max(-0.55, Math.min(0.45, localActor.fpsPitch - ddy * 0.004));
+                localActor.rotY = localActor.fpsYaw;
+            }
+        };
+        const onWindowPointerUp = () => {
+            lookDragging = false;
+        };
+
         const onCanvasClick = (e) => {
+            if (lookMoved) return;
             const rect = renderer.domElement.getBoundingClientRect();
             pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
             pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
             raycaster.setFromCamera(pointer, camera);
 
-            const chairHits = raycaster.intersectObjects(seats.map((s) => s.mesh));
-            if (chairHits.length > 0) {
-                const sid = chairHits[0].object.userData.seatId;
-                const seat = seats.find((s) => s.id === sid);
-                const occupied = participantsRef.current.some((p) => p.user_id !== meUser.id && p.seat_id === sid);
-                if (seat && !occupied && (isSiswa || ROOMS_META[seat.room]?.openChat)) {
+            const chairHits = raycaster.intersectObject(campus.chairInst);
+            if (chairHits.length > 0 && chairHits[0].instanceId !== undefined) {
+                const seat = campus.seats[chairHits[0].instanceId];
+                const occupied = seat && participantsRef.current.some((p) => p.user_id !== meUser.id && p.seat_id === seat.id);
+                if (seat && !occupied) {
                     standUpLocal();
                     localActor.targetX = seat.x;
                     localActor.targetZ = seat.z;
@@ -836,15 +450,19 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 }
             }
 
-            const floorHits = raycaster.intersectObjects([indoorFloor, hallFloor, grass, gzDeck]);
+            const floorHits = raycaster.intersectObjects(campus.groundMeshes);
             if (floorHits.length > 0) {
                 const pt = floorHits[0].point;
                 standUpLocal();
                 localActor.pendingSeatId = null;
-                localActor.targetX = Math.max(-25.5, Math.min(25.5, pt.x));
-                localActor.targetZ = Math.max(-13.5, Math.min(23.5, pt.z));
+                localActor.targetX = Math.max(-56, Math.min(56, pt.x));
+                localActor.targetZ = Math.max(-62, Math.min(70, pt.z));
             }
         };
+
+        renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
+        window.addEventListener('pointermove', onWindowPointerMove);
+        window.addEventListener('pointerup', onWindowPointerUp);
         renderer.domElement.addEventListener('click', onCanvasClick);
 
         // Keyboard
@@ -871,7 +489,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         };
         window.addEventListener('resize', onResize);
 
-        // Prevent two tabs in the same browser with the same account from fighting over SpacePresence
+        // Multi-tab guard + sequential sync
         const tabId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         let isSupersededTab = false;
         let bc = null;
@@ -881,17 +499,16 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             bc.onmessage = (ev) => {
                 if (ev.data?.type === 'claim' && ev.data.tabId !== tabId) {
                     isSupersededTab = true;
-                    setNotice('⚠️ Akun ini aktif di tab lain — tutup salah satu tab agar tidak bentrok.');
+                    setNotice('⚠️ Akun ini aktif di tab lain.');
                 }
             };
         }
 
-        // Sequential sync loop (260ms) with zero unnecessary React re-renders
         let syncDisposed = false;
         let syncTimer = null;
         async function runSync() {
             if (syncDisposed || isSupersededTab) return;
-            const rm = getRoomOfCoord(localActor.x, localActor.z);
+            const rm = campus.getRoomSlugAt(localActor.x, localActor.z);
             const spk = canLocalSpeak();
             const isPub = Boolean(sfuClientRef.current?.isPublished());
             const outgoingChat = localActor.pendingChat;
@@ -920,7 +537,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     const data = await res.json();
                     if (data?.superseded) {
                         isSupersededTab = true;
-                        setNotice('⚠️ Akun ini aktif di perangkat/tab lain — refresh halaman ini untuk mengambil alih.');
+                        setNotice('⚠️ Akun ini aktif di perangkat/tab lain.');
                         return;
                     }
                     if (data?.rooms) {
@@ -933,9 +550,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         });
                     }
                     if (Array.isArray(data?.participants)) {
-                        // Immediately update ref for 60fps Three.js loop without waiting for React
                         participantsRef.current = data.participants;
-
                         const selfP = data.participants.find((p) => p.user_id === meUser.id);
                         if (selfP && isSiswa) {
                             localActor.micAllowed = Boolean(selfP.mic_allowed);
@@ -945,7 +560,6 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             pushUiSnapshot();
                         }
 
-                        // Only re-render React UI when discrete room/audio/hand state changes (NOT x,z movement)
                         const uiSig = data.participants
                             .map((p) => `${p.user_id}:${p.room_slug}:${p.seat_id ?? ''}:${p.mic_on ? 1 : 0}:${p.mic_allowed ? 1 : 0}:${p.hand_raised ? 1 : 0}:${p.chat_message ?? ''}:${p.sfu_session_id ?? ''}:${p.sfu_track_name ?? ''}`)
                             .join('|');
@@ -965,96 +579,16 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         }
         runSync();
 
-        function drawMinimap() {
-            mCtx.clearRect(0, 0, 200, 120);
-            const toMX = (x) => ((x + 27) / 54) * 200;
-            const toMZ = (z) => ((z + 15) / 40) * 120;
-
-            mCtx.fillStyle = '#DCFCE7';
-            mCtx.fillRect(0, toMZ(6), 200, 120 - toMZ(6));
-            mCtx.fillStyle = '#EFF6FF';
-            mCtx.fillRect(toMX(-26), toMZ(-14), toMX(-4) - toMX(-26), toMZ(6) - toMZ(-14));
-            mCtx.fillStyle = '#ECFDF5';
-            mCtx.fillRect(toMX(4), toMZ(-14), toMX(26) - toMX(4), toMZ(6) - toMZ(-14));
-            mCtx.fillStyle = '#E2E8F0';
-            mCtx.fillRect(toMX(-4), toMZ(-14), toMX(4) - toMX(-4), toMZ(7.5) - toMZ(-14));
-
-            // Media circular table
-            mCtx.strokeStyle = '#60A5FA';
-            mCtx.lineWidth = 2;
-            mCtx.beginPath();
-            mCtx.arc(toMX(15), toMZ(-2.5), 16, 0, Math.PI * 2);
-            mCtx.stroke();
-
-            // Gazebo on minimap
-            mCtx.fillStyle = '#FDE68A';
-            mCtx.strokeStyle = '#B45309';
-            mCtx.lineWidth = 1.5;
-            mCtx.beginPath();
-            mCtx.arc(toMX(GAZEBO_POS.x), toMZ(GAZEBO_POS.z), 14, 0, Math.PI * 2);
-            mCtx.fill();
-            mCtx.stroke();
-
-            // 4 Pair tables on minimap
-            PAIR_TABLES.forEach((tbl) => {
-                mCtx.fillStyle = '#FEF3C7';
-                mCtx.strokeStyle = '#D97706';
-                mCtx.lineWidth = 1;
-                mCtx.beginPath();
-                mCtx.arc(toMX(tbl.x), toMZ(tbl.z), 6.5, 0, Math.PI * 2);
-                mCtx.fill();
-                mCtx.stroke();
-            });
-
-            mCtx.fillStyle = '#09090B';
-            mCtx.font = 'bold 8.5px system-ui';
-            mCtx.fillText('Kelas (40)', 18, 16);
-            mCtx.fillText('Media (20)', 128, 16);
-            mCtx.fillText('Gazebo', 33, 93);
-            mCtx.fillText('Meja 2P', 136, 93);
-
-            participantsRef.current.forEach((p) => {
-                if (p.user_id === meUser.id) return;
-                mCtx.fillStyle = p.role === 'guru' ? '#09090B' : '#3B82F6';
-                mCtx.beginPath();
-                mCtx.arc(toMX(p.x), toMZ(p.z), 2.6, 0, Math.PI * 2);
-                mCtx.fill();
-            });
-
-            mCtx.fillStyle = '#FF85BB';
-            mCtx.beginPath();
-            mCtx.arc(toMX(localActor.x), toMZ(localActor.z), 4, 0, Math.PI * 2);
-            mCtx.fill();
-        }
-
         let rafId = 0;
         let lastTime = performance.now();
         const proj = new THREE.Vector3();
-        const targetCamPos = new THREE.Vector3();
+        const desiredCamPos = new THREE.Vector3();
+        const lookTarget = new THREE.Vector3();
 
         function shortestAngleDiff(current, target) {
             let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
             if (diff < -Math.PI) diff += Math.PI * 2;
             return diff;
-        }
-
-        function resolvePersonalSpace(nx, nz) {
-            if (localActor.seatId) return [nx, nz];
-            let rx = nx;
-            let rz = nz;
-            const minSep = 0.72;
-            remoteActors.forEach((rem) => {
-                if (rem.seatId) return;
-                const ddx = rx - rem.x;
-                const ddz = rz - rem.z;
-                const d = Math.hypot(ddx, ddz);
-                if (d > 0.001 && d < minSep) {
-                    const push = (minSep - d) * 0.55;
-                    rx += (ddx / d) * push;
-                    rz += (ddz / d) * push;
-                }
-            });
-            return [rx, rz];
         }
 
         function animate(now = performance.now()) {
@@ -1064,18 +598,13 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const nowMs = Date.now();
             const remoteSmooth = 1 - Math.exp(-7.5 * dt);
             const rotSmooth = 1 - Math.exp(-16 * dt);
-            const camSmooth = 1 - Math.exp(-8.5 * dt);
+            const camSmooth = 1 - Math.exp(-9.0 * dt);
 
-            // Sync 3D door visuals
-            ['kelas', 'media'].forEach((key) => {
-                const locked = Boolean(roomsRef.current?.[key]?.door_locked);
-                const d = doors[key];
-                const targetRot = locked ? 0 : (key === 'kelas' ? Math.PI * 0.48 : -Math.PI * 0.48);
-                d.group.rotation.y += (targetRot - d.group.rotation.y) * 0.18;
-                d.panel.material.color.set(locked ? '#B42318' : '#16A34A');
-            });
+            campus.updateDoors(roomsRef.current);
 
-            // Time-delta Local Movement (consistent speed on 60Hz, 90Hz, 120Hz phones)
+            const curBuilding = campus.getBuildingAt(localActor.x, localActor.z);
+            const inFps = checkFps(curBuilding);
+
             let dx = joyDx;
             let dz = joyDz;
             if (keys['w'] || keys['arrowup']) dz -= 1;
@@ -1084,7 +613,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             if (keys['d'] || keys['arrowright']) dx += 1;
 
             let moving = false;
-            const baseSpeed = 8.4 * dt;
+            const baseSpeed = (inFps ? 7.5 : 11.5) * dt;
 
             if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
                 standUpLocal();
@@ -1092,51 +621,49 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 localActor.targetX = null;
                 localActor.targetZ = null;
                 const len = Math.hypot(dx, dz);
-                const step = Math.min(1, len) * baseSpeed;
-                let nx = localActor.x + (dx / len) * step;
-                let nz = localActor.z + (dz / len) * step;
-                [nx, nz] = resolvePersonalSpace(nx, nz);
-                if (!collidesWall(nx, localActor.z)) localActor.x = nx;
-                if (!collidesWall(localActor.x, nz)) localActor.z = nz;
-                const desiredRot = Math.atan2(dx, dz);
-                localActor.rotY += shortestAngleDiff(localActor.rotY, desiredRot) * rotSmooth;
+                const ix = dx / len;
+                const iz = dz / len;
+
+                let moveX = ix;
+                let moveZ = iz;
+                if (inFps) {
+                    const forward = -iz;
+                    const strafe = ix;
+                    const sinY = Math.sin(localActor.fpsYaw);
+                    const cosY = Math.cos(localActor.fpsYaw);
+                    moveX = forward * sinY - strafe * cosY;
+                    moveZ = forward * cosY + strafe * sinY;
+                } else {
+                    const desiredRot = Math.atan2(ix, iz);
+                    localActor.rotY += shortestAngleDiff(localActor.rotY, desiredRot) * rotSmooth;
+                }
+
+                const nx = localActor.x + moveX * baseSpeed;
+                const nz = localActor.z + moveZ * baseSpeed;
+                if (!campus.collides(nx, localActor.z, roomsRef.current)) localActor.x = nx;
+                if (!campus.collides(localActor.x, nz, roomsRef.current)) localActor.z = nz;
                 localActor.walkPhase += dt * 15;
                 moving = true;
-                if (isSiswa) {
-                    const curRm = getRoomOfCoord(localActor.x, localActor.z);
-                    if (ROOMS_META[curRm]?.openChat) {
-                        if (!localActor.userMutedOpen) localActor.micOn = true;
-                    } else {
-                        localActor.micOn = isInStageCoord(localActor.x, localActor.z)
-                            ? true
-                            : (localActor.micAllowed ? localActor.micOn : false);
-                    }
-                }
                 pushUiSnapshot();
             } else if (localActor.targetX !== null && localActor.targetZ !== null) {
                 const dist = Math.hypot(localActor.targetX - localActor.x, localActor.targetZ - localActor.z);
-                if (dist <= Math.max(0.16, baseSpeed)) {
+                if (dist <= Math.max(0.2, baseSpeed)) {
                     localActor.x = localActor.targetX;
                     localActor.z = localActor.targetZ;
                     localActor.targetX = null;
                     localActor.targetZ = null;
                     if (localActor.pendingSeatId) {
-                        const s = seats.find((seat) => seat.id === localActor.pendingSeatId);
+                        const s = campus.seats.find((seat) => seat.id === localActor.pendingSeatId);
                         localActor.pendingSeatId = null;
                         if (s) sitAtSeat(s);
-                    } else if (isSiswa && isInStageCoord(localActor.x, localActor.z)) {
-                        localActor.micOn = true;
                     }
                     pushUiSnapshot();
                 } else {
                     const vx = (localActor.targetX - localActor.x) / dist;
                     const vz = (localActor.targetZ - localActor.z) / dist;
-                    let nx = localActor.x + vx * baseSpeed;
-                    let nz = localActor.z + vz * baseSpeed;
-                    if (!localActor.pendingSeatId) {
-                        [nx, nz] = resolvePersonalSpace(nx, nz);
-                    }
-                    if (!collidesWall(nx, nz)) {
+                    const nx = localActor.x + vx * baseSpeed;
+                    const nz = localActor.z + vz * baseSpeed;
+                    if (!campus.collides(nx, nz, roomsRef.current)) {
                         localActor.x = nx;
                         localActor.z = nz;
                     } else {
@@ -1151,40 +678,75 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 }
             }
 
-            // Camera Follow (zero per-frame allocations)
-            const isPortrait = container.clientWidth < 640;
-            targetCamPos.set(
-                localActor.x,
-                isPortrait ? 16.5 : 14.5,
-                localActor.z + (isPortrait ? 15.0 : 13.5)
-            );
-            camera.position.lerp(targetCamPos, camSmooth);
-            camera.lookAt(localActor.x, 0.75, localActor.z - 0.5);
-
-            // Render local SMP/Guru avatar
+            const onStage = curBuilding?.slug === 'panggung';
             const localSpk = canLocalSpeak() && localActor.micOn;
-            localActor.mesh.position.set(localActor.x, localActor.seatId ? 0.14 : 0, localActor.z);
-            localActor.mesh.rotation.y = localActor.rotY;
-            updateSchoolAvatarPose(localActor.mesh, {
-                moving,
-                walkPhase: localActor.walkPhase,
-                sitting: Boolean(localActor.seatId),
-                handRaised: localActor.handRaised,
-                speaking: localSpk,
-                nowMs,
-            });
-
             const w = container.clientWidth;
             const h = container.clientHeight;
-            proj.set(localActor.x, localActor.seatId ? 2.05 : 2.15, localActor.z).project(camera);
-            localActor.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
-            localActor.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-            localActor.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
-            const localLblText = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
-            const activeLocalChat = localActor.chatMessage && nowMs < localActor.chatExpiresAt ? localActor.chatMessage : '';
-            setLabelData(localActor.lbl, localLblText, activeLocalChat);
 
-            // Render remote avatars with hysteresis + 10s grace period (no blink/disappear!)
+            if (inFps) {
+                const eyeY = localActor.seatId ? 1.22 : (onStage ? 2.6 : 1.62);
+                desiredCamPos.set(localActor.x, eyeY, localActor.z);
+                camera.position.lerp(desiredCamPos, 0.24);
+
+                const cosP = Math.cos(localActor.fpsPitch);
+                lookTarget.set(
+                    camera.position.x + Math.sin(localActor.fpsYaw) * cosP * 8,
+                    camera.position.y + Math.sin(localActor.fpsPitch) * 8,
+                    camera.position.z + Math.cos(localActor.fpsYaw) * cosP * 8
+                );
+                camera.lookAt(lookTarget);
+
+                localActor.mesh.visible = false;
+                localActor.lbl.wrap.style.display = 'none';
+            } else {
+                const isPortrait = container.clientWidth < 640;
+                desiredCamPos.set(
+                    localActor.x,
+                    isPortrait ? 22 : 18,
+                    localActor.z + (isPortrait ? 18 : 15)
+                );
+                camera.position.lerp(desiredCamPos, camSmooth);
+                camera.lookAt(localActor.x, 0.75, localActor.z - 0.5);
+
+                localActor.mesh.visible = true;
+                localActor.mesh.position.set(localActor.x, localActor.seatId ? 0.14 : (onStage ? 0.98 : 0), localActor.z);
+                localActor.mesh.rotation.y = localActor.rotY;
+                updateSchoolAvatarPose(localActor.mesh, {
+                    moving,
+                    walkPhase: localActor.walkPhase,
+                    sitting: Boolean(localActor.seatId),
+                    handRaised: localActor.handRaised,
+                    speaking: localSpk,
+                    nowMs,
+                });
+
+                proj.set(localActor.x, localActor.seatId ? 2.05 : (onStage ? 3.1 : 2.15), localActor.z).project(camera);
+                localActor.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
+                localActor.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
+                localActor.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+                const localLblText = `${localActor.handRaised ? '✋ ' : ''}${localActor.name}${localSpk ? ' 🎙️' : ''}`;
+                const activeLocalChat = localActor.chatMessage && nowMs < localActor.chatExpiresAt ? localActor.chatMessage : '';
+                setLabelData(localActor.lbl, localLblText, activeLocalChat);
+            }
+
+            // Room labels (hidden in FPS mode)
+            campus.buildings.forEach((b) => {
+                if (inFps) {
+                    b.labelEl.style.display = 'none';
+                    return;
+                }
+                const dist = Math.hypot(b.x - localActor.x, b.z - localActor.z);
+                if (dist > 36) {
+                    b.labelEl.style.display = 'none';
+                    return;
+                }
+                proj.set(b.x, 0.4, b.z).project(camera);
+                b.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
+                b.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
+                b.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+            });
+
+            // Remote avatars
             participantsRef.current.forEach((p) => {
                 if (p.user_id === meUser.id) return;
                 let rem = remoteActors.get(p.user_id);
@@ -1230,11 +792,10 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 rem.rotY += shortestAngleDiff(rem.rotY, rem.targetRotY) * rotSmooth;
 
                 const remMoving = !p.seat_id && (now < rem.movingUntil || dist > 0.04);
-                if (remMoving) {
-                    rem.walkPhase += dt * 14.5;
-                }
+                if (remMoving) rem.walkPhase += dt * 14.5;
 
-                rem.mesh.position.set(rem.x, p.seat_id ? 0.14 : 0, rem.z);
+                const remOnStage = p.room_slug === 'panggung';
+                rem.mesh.position.set(rem.x, p.seat_id ? 0.14 : (remOnStage ? 0.98 : 0), rem.z);
                 rem.mesh.rotation.y = rem.rotY;
                 updateSchoolAvatarPose(rem.mesh, {
                     moving: remMoving,
@@ -1245,7 +806,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     nowMs,
                 });
 
-                proj.set(rem.x, p.seat_id ? 2.05 : 2.15, rem.z).project(camera);
+                proj.set(rem.x, p.seat_id ? 2.05 : (remOnStage ? 3.1 : 2.15), rem.z).project(camera);
                 rem.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
                 rem.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 rem.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
@@ -1253,7 +814,6 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 setLabelData(rem.lbl, remLblText, p.chat_message || '');
             });
 
-            // Only remove remote actor if unseen for > 10 seconds (prevents blink on transient poll delay)
             remoteActors.forEach((rem, uid) => {
                 if (now - rem.lastSeenAt > 10000) {
                     scene.remove(rem.mesh);
@@ -1262,7 +822,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 }
             });
 
-            drawMinimap();
+            campus.drawMinimap(mCtx, localActor.x, localActor.z, participantsRef.current, meUser.id);
             renderer.render(scene, camera);
         }
 
@@ -1277,6 +837,9 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('keyup', onKeyUp);
             window.removeEventListener('resize', onResize);
+            window.removeEventListener('pointermove', onWindowPointerMove);
+            window.removeEventListener('pointerup', onWindowPointerUp);
+            renderer.domElement.removeEventListener('pointerdown', onCanvasPointerDown);
             renderer.domElement.removeEventListener('click', onCanvasClick);
             joystickZone?.removeEventListener('pointerdown', onJoyDown);
             joystickZone?.removeEventListener('pointermove', onJoyMove);
@@ -1342,20 +905,33 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
         }
     }
 
-    const myRoomMeta = ROOMS_META[uiState.room] || ROOMS_META.yard;
     const sameRoomParticipants = participantsState.filter((p) => p.room_slug === uiState.room);
     const activeSpeakers = sameRoomParticipants.filter((p) => p.user_id !== meUser.id && p.mic_on);
-    const canSpeakNow = isGuruOrAdmin || Boolean(myRoomMeta.openChat) || uiState.inStage || uiState.micAllowed;
+    const canSpeakNow = isGuruOrAdmin || !uiState.isTeacherRoom || uiState.micAllowed;
     const isPublishing = canSpeakNow && uiState.micOn;
     const pubCount = isPublishing ? 1 : 0;
     const subCount = activeSpeakers.length;
     const estKbps = pubCount * 32 + subCount * 32;
+    const currentRoomHasDoor = Boolean(roomsState?.[uiState.room]);
 
     return (
         <div className={isSiswa ? 'flex h-[100dvh] flex-col overflow-hidden bg-zinc-100' : 'min-h-screen bg-zinc-100 flex flex-col'}>
-            <Head title="Virtual Space" />
+            <Head title="SMPN 1 Cipanas — Virtual Space" />
 
             <style>{`
+                .room-tag {
+                    position: absolute;
+                    transform: translate(-50%, -50%);
+                    background: rgba(255, 255, 255, 0.88);
+                    color: #09090B;
+                    border: 1px solid rgba(9, 9, 11, 0.16);
+                    border-radius: 5px;
+                    padding: 1px 6px;
+                    font-size: 10px;
+                    font-weight: 700;
+                    white-space: nowrap;
+                    pointer-events: none;
+                }
                 .char-wrap {
                     position: absolute;
                     transform: translate(-50%, -100%);
@@ -1410,15 +986,32 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             {!isSiswa && (
                 <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-white px-4 py-2.5">
                     <div className="flex items-center gap-2.5">
-                        <span className="rounded-full border border-pink-200 bg-pink-50 px-2.5 py-0.5 text-xs font-bold text-pink-900">
-                            ● LIVE 3D SPACE
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                            ● SMPN 1 CIPANAS 3D
                         </span>
                         <strong className="text-sm">{meUser.name}</strong>
                     </div>
                     <div className="flex items-center gap-2">
+                        <select
+                            className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-semibold"
+                            defaultValue=""
+                            onChange={(e) => {
+                                if (e.target.value) {
+                                    apiRef.current.teleport?.(e.target.value);
+                                    e.target.value = '';
+                                }
+                            }}
+                        >
+                            <option value="">📍 Lompat ke Ruangan...</option>
+                            {buildingsList.map((b) => (
+                                <option key={b.slug} value={b.slug}>
+                                    {b.name}
+                                </option>
+                            ))}
+                        </select>
                         {meUser.role === 'admin' && (
                             <Link href="/admin/dashboard" className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-zinc-50">
-                                ← Dashboard Admin
+                                ← Admin
                             </Link>
                         )}
                         <button
@@ -1433,11 +1026,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
 
             <main className={isSiswa ? 'relative flex-1 overflow-hidden' : 'mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-[1fr_320px]'}>
                 <section className={isSiswa ? 'relative h-full w-full' : 'relative flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white'}>
-                    {/* Floating or Top Status Bar */}
+                    {/* Top Status Bar */}
                     {isSiswa ? (
                         <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
                             <span className="rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1 text-xs font-semibold text-zinc-900 shadow-sm backdrop-blur">
-                                {notice || `📍 ${SHORT_ROOM_NAMES[uiState.room] || myRoomMeta.name}`}
+                                {notice || `📍 ${uiState.roomName}`}
                             </span>
                             {autoplayBlocked && (
                                 <button
@@ -1461,16 +1054,11 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs">
                             <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="rounded-full border border-pink-200 bg-pink-50 px-2.5 py-0.5 font-semibold text-zinc-900">
-                                    {notice || `Lokasi: ${myRoomMeta.name}`}
+                                    {notice || `Lokasi: ${uiState.roomName}`}
                                 </span>
                                 <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 font-semibold">
-                                    {uiState.seatId ? `Duduk #${uiState.seatId}` : 'Berdiri'}
+                                    {uiState.room === 'panggung' ? '📢 Siaran ke Lapangan SATRIA' : (uiState.inFps ? '👁️ Mode FPS' : '🗺️ Mode 3D Map')}
                                 </span>
-                                {myRoomMeta.capacity > 0 && (
-                                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
-                                        Kursi: {uiState.filledSeats}/{myRoomMeta.capacity}
-                                    </span>
-                                )}
                                 <button
                                     type="button"
                                     onClick={() => setSfuOpen((v) => !v)}
@@ -1489,7 +1077,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                 )}
                             </div>
                             <span className="hidden text-[11px] text-zinc-500 sm:inline">
-                                WASD / Panah / Tap Lantai • Duduk: E
+                                WASD / Tap Lantai • Geser layar untuk lihat sekitar (FPS)
                             </span>
                         </div>
                     )}
@@ -1506,34 +1094,25 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             <div className="space-y-1 text-[11px]">
                                 <div className="flex justify-between"><span>Session</span><span className="font-mono">{sfuSessionId || '...'}</span></div>
                                 <div className="flex justify-between"><span>Room</span><span className="font-mono">space:{uiState.room}</span></div>
-                                <div className="flex justify-between"><span>Push</span><span>{pubCount} track</span></div>
-                                <div className="flex justify-between"><span>Pull</span><span>{subCount} track</span></div>
+                                <div className="flex justify-between"><span>Push / Pull</span><span>{pubCount}↑ / {subCount}↓</span></div>
                                 <div className="flex justify-between"><span>Est. BW</span><span>~{estKbps} kbps</span></div>
-                                {!sfuConfigured && (
-                                    <p className="mt-1.5 rounded bg-amber-50 p-1.5 text-[10px] text-amber-800">
-                                        Mode simulasi: isi <code>CLOUDFLARE_REALTIME_APP_ID</code> &amp; <code>SECRET</code> di <code>.env</code> untuk audio WebRTC asli.
-                                    </p>
-                                )}
-                                {sfuError && (
-                                    <p className="mt-1 rounded bg-red-50 p-1.5 text-[10px] text-red-700">{sfuError}</p>
-                                )}
+                                {sfuError && <p className="mt-1 rounded bg-red-50 p-1.5 text-[10px] text-red-700">{sfuError}</p>}
                             </div>
                         </div>
                     )}
 
                     {/* 3D Viewport */}
-                    <div className={isSiswa ? 'relative h-full w-full touch-none bg-[#CBE4F9]' : 'relative h-[520px] w-full touch-none bg-[#CBE4F9]'}>
+                    <div className={isSiswa ? 'relative h-full w-full touch-none bg-[#CBE4F9]' : 'relative h-[540px] w-full touch-none bg-[#CBE4F9]'}>
                         <div ref={containerRef} className="h-full w-full cursor-pointer touch-none" />
                         <div ref={labelsRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
 
                         <canvas
                             ref={minimapRef}
-                            width={200}
-                            height={120}
-                            className="pointer-events-none absolute top-2.5 right-2.5 h-[64px] w-[106px] rounded-lg border border-zinc-900/80 bg-white/90 shadow-sm sm:h-[102px] sm:w-[170px]"
+                            width={170}
+                            height={220}
+                            className="pointer-events-none absolute top-2.5 right-2.5 h-[135px] w-[104px] rounded-lg border border-zinc-900/80 bg-white/92 shadow-sm sm:h-[200px] sm:w-[155px]"
                         />
 
-                        {/* Virtual Joystick for HP */}
                         <div
                             ref={joystickZoneRef}
                             className="absolute bottom-3 left-3 z-20 flex h-[84px] w-[84px] touch-none select-none items-center justify-center rounded-full border-2 border-white/80 bg-zinc-950/20 backdrop-blur-xs"
@@ -1545,7 +1124,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                         </div>
                     </div>
 
-                    {/* Loudspeaker Floating Menu */}
+                    {/* Loudspeaker Menu */}
                     {speakerMenuOpen && (
                         <div
                             className={`absolute z-30 w-52 rounded-2xl border border-zinc-200 bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur ${
@@ -1569,24 +1148,20 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                         setSpeakerMenuOpen(false);
                                     }}
                                     className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left cursor-pointer transition-colors ${
-                                        speakerMode === opt.id
-                                            ? 'bg-zinc-900 text-white'
-                                            : 'text-zinc-900 hover:bg-zinc-100'
+                                        speakerMode === opt.id ? 'bg-zinc-900 text-white' : 'text-zinc-900 hover:bg-zinc-100'
                                     }`}
                                 >
                                     <span className="text-base">{opt.icon}</span>
                                     <div className="leading-tight">
                                         <div className="font-semibold">{opt.label}</div>
-                                        <div className={`text-[10px] ${speakerMode === opt.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
-                                            {opt.sub}
-                                        </div>
+                                        <div className={`text-[10px] ${speakerMode === opt.id ? 'text-zinc-300' : 'text-zinc-500'}`}>{opt.sub}</div>
                                     </div>
                                 </button>
                             ))}
                         </div>
                     )}
 
-                    {/* Floating Chat Input Bar */}
+                    {/* Floating Chat Bar */}
                     {chatOpen && (
                         <form
                             onSubmit={handleSendChat}
@@ -1604,16 +1179,13 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                 className="h-9 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-900 focus:border-zinc-900 focus:bg-white focus:outline-none"
                                 autoFocus
                             />
-                            <button
-                                type="submit"
-                                className="h-9 rounded-xl bg-zinc-900 px-3 text-xs font-semibold text-white cursor-pointer hover:bg-zinc-800"
-                            >
+                            <button type="submit" className="h-9 rounded-xl bg-zinc-900 px-3 text-xs font-semibold text-white cursor-pointer hover:bg-zinc-800">
                                 Kirim
                             </button>
                         </form>
                     )}
 
-                    {/* Controls Dock (Single-row minimal core icons for Siswa, full labeled bar for Guru) */}
+                    {/* Controls Dock */}
                     {isSiswa ? (
                         <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1.5 rounded-2xl border border-zinc-200/90 bg-white/92 p-1.5 shadow-lg backdrop-blur">
                             <button
@@ -1627,7 +1199,6 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             >
                                 {canSpeakNow ? '🎙️' : '🔒'}
                             </button>
-
                             <button
                                 type="button"
                                 onClick={() => {
@@ -1645,7 +1216,6 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             >
                                 {speakerMode === 'loudspeaker' ? '🔊' : speakerMode === 'normal' ? '🎧' : '🔇'}
                             </button>
-
                             <button
                                 type="button"
                                 onClick={() => {
@@ -1659,8 +1229,17 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             >
                                 💬
                             </button>
-
-                            {(uiState.room === 'kelas' || uiState.room === 'media') && (
+                            <button
+                                type="button"
+                                onClick={() => setAlwaysFps((v) => !v)}
+                                title="Mode FPS Dari Awal"
+                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
+                                    alwaysFps ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                }`}
+                            >
+                                🎮
+                            </button>
+                            {uiState.isTeacherRoom && (
                                 <button
                                     type="button"
                                     onClick={() => apiRef.current.toggleHand?.()}
@@ -1672,7 +1251,6 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                     ✋
                                 </button>
                             )}
-
                             <button
                                 type="button"
                                 onClick={() => apiRef.current.toggleSit?.()}
@@ -1695,30 +1273,18 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                         canSpeakNow && uiState.micOn ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
                                     }`}
                                 >
-                                    <span>{canSpeakNow ? '🎙️' : '🔒'}</span>
-                                    <span className="ml-1">{canSpeakNow ? (uiState.micOn ? 'Mic: ON' : 'Mic: OFF') : 'Terkunci'}</span>
+                                    {canSpeakNow ? (uiState.micOn ? '🎙️ Mic: ON' : '🎙️ Mic: OFF') : '🔒 Terkunci'}
                                 </button>
-
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setSpeakerMenuOpen((v) => !v);
                                         setChatOpen(false);
                                     }}
-                                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                                        speakerMode === 'loudspeaker'
-                                            ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                                            : speakerMode === 'mute'
-                                              ? 'border-red-200 bg-red-50 text-red-700'
-                                              : 'border-zinc-200 bg-white text-zinc-900'
-                                    }`}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
                                 >
-                                    <span>{speakerMode === 'loudspeaker' ? '🔊' : speakerMode === 'normal' ? '🎧' : '🔇'}</span>
-                                    <span className="ml-1">
-                                        {speakerMode === 'loudspeaker' ? 'Loudspeaker' : speakerMode === 'normal' ? 'Earphone' : 'Mute'}
-                                    </span>
+                                    {speakerMode === 'loudspeaker' ? '🔊 Loudspeaker' : speakerMode === 'normal' ? '🎧 Earphone' : '🔇 Mute'}
                                 </button>
-
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -1729,39 +1295,43 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                                         chatOpen ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
                                     }`}
                                 >
-                                    <span>💬</span>
-                                    <span className="ml-1">Chat</span>
+                                    💬 Chat
                                 </button>
-
                                 <button
                                     type="button"
-                                    onClick={() => apiRef.current.goStage?.()}
-                                    className="inline-flex items-center justify-center rounded-lg border border-pink-300 bg-pink-200 px-3 py-1.5 text-xs font-semibold text-zinc-900 cursor-pointer"
+                                    onClick={() => setAlwaysFps((v) => !v)}
+                                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                        alwaysFps ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                    }`}
                                 >
-                                    🎤 Podium
+                                    {alwaysFps ? '🎮 FPS: ON' : '🎮 FPS: Auto'}
                                 </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => handleToggleDoor(apiRef.current.getSideRoomForDoor?.() || 'kelas')}
-                                    className="inline-flex items-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
-                                >
-                                    🚪 Tutup / Buka Pintu
-                                </button>
+                                {currentRoomHasDoor && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleToggleDoor(uiState.room)}
+                                        className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                            roomsState?.[uiState.room]?.door_locked
+                                                ? 'border-red-200 bg-red-50 text-red-700'
+                                                : 'border-zinc-200 bg-white hover:bg-zinc-50'
+                                        }`}
+                                    >
+                                        {roomsState?.[uiState.room]?.door_locked ? '🔒 Buka Pintu' : '🔓 Tutup Pintu'}
+                                    </button>
+                                )}
                             </div>
-
                             <div className="flex flex-wrap gap-1.5">
-                                <button type="button" onClick={() => apiRef.current.teleport?.('gazebo')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
-                                    🛖 Gazebo
+                                <button type="button" onClick={() => apiRef.current.teleport?.('lapangan')} className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    🏀 Lapangan
                                 </button>
-                                <button type="button" onClick={() => apiRef.current.teleport?.('meja-1')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
-                                    ☕ Meja 2P
+                                <button type="button" onClick={() => apiRef.current.teleport?.('panggung')} className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    🎤 Panggung
                                 </button>
-                                <button type="button" onClick={() => apiRef.current.teleport?.('kelas')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
-                                    🏫 Kelas
-                                </button>
-                                <button type="button" onClick={() => apiRef.current.teleport?.('media')} className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                <button type="button" onClick={() => apiRef.current.teleport?.('media-center')} className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
                                     🎬 Media
+                                </button>
+                                <button type="button" onClick={() => apiRef.current.teleport?.('ruang-passus')} className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    🏆 PASSUS
                                 </button>
                             </div>
                         </div>
@@ -1772,30 +1342,6 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                 {!isSiswa && (
                     <aside className="flex flex-col gap-3">
                         <div className="rounded-xl border border-zinc-200 bg-white p-3.5">
-                            <h3 className="mb-2 text-xs font-bold">🚪 Kontrol Pintu Ruangan</h3>
-                            <div className="grid grid-cols-2 gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => handleToggleDoor('kelas')}
-                                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer ${
-                                        roomsState?.kelas?.door_locked ? 'border-red-200 bg-red-50 text-red-700' : 'border-zinc-200 bg-white'
-                                    }`}
-                                >
-                                    {roomsState?.kelas?.door_locked ? '🔒 Kelas: Tutup' : '🔓 Kelas: Buka'}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleToggleDoor('media')}
-                                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer ${
-                                        roomsState?.media?.door_locked ? 'border-red-200 bg-red-50 text-red-700' : 'border-zinc-200 bg-white'
-                                    }`}
-                                >
-                                    {roomsState?.media?.door_locked ? '🔒 Media: Tutup' : '🔓 Media: Buka'}
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="rounded-xl border border-zinc-200 bg-white p-3.5">
                             <div className="mb-2 flex items-center justify-between">
                                 <h3 className="text-xs font-bold">☁️ Cloudflare Realtime (SFU)</h3>
                                 <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
@@ -1804,14 +1350,15 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                             </div>
                             <div className="space-y-1 text-xs text-zinc-600">
                                 <div className="flex justify-between"><span>Session</span><span className="font-mono text-[11px]">{sfuSessionId || '...'}</span></div>
+                                <div className="flex justify-between"><span>Room</span><span className="font-mono text-[11px]">{uiState.room}</span></div>
                                 <div className="flex justify-between"><span>Push / Pull</span><span>{pubCount}↑ / {subCount}↓</span></div>
                                 <div className="flex justify-between"><span>Est. Bandwidth</span><span>~{estKbps} kbps</span></div>
                             </div>
                         </div>
 
                         <div className="rounded-xl border border-zinc-200 bg-white p-3.5">
-                            <h3 className="mb-2 text-xs font-bold">👥 Penghuni Ruangan ({sameRoomParticipants.length})</h3>
-                            <div className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
+                            <h3 className="mb-2 text-xs font-bold">👥 Penghuni {uiState.roomName} ({sameRoomParticipants.length})</h3>
+                            <div className="flex max-h-80 flex-col gap-1.5 overflow-y-auto">
                                 {sameRoomParticipants.map((p) => (
                                     <div
                                         key={p.user_id}

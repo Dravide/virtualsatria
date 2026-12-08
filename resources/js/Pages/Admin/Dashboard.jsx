@@ -91,15 +91,17 @@ export default function Dashboard({ stats, rooms, users }) {
     }
 
     function layoutLabel(layoutType) {
-        if (layoutType === 'classroom_grid') return 'Grid Klasikal (5×8)';
-        if (layoutType === 'circular_table') return 'Meja Melingkar';
-        if (layoutType === 'gazebo_circle') return 'Gazebo Taman (10 Orang)';
-        if (layoutType === 'pair_table') return 'Meja Ngobrol Berdua (2 Orang)';
-        return layoutType;
+        if (layoutType === 'classroom_grid') return 'Kelas 40 Kursi (5×8)';
+        if (layoutType === 'circular_table') return 'Meja Melingkar (20 Kursi)';
+        if (layoutType === 'gazebo_circle') return 'Gazebo Taman (10 Kursi)';
+        if (layoutType === 'lab') return 'Ruang Lab';
+        if (layoutType === 'court') return 'Lapangan Upacara/Basket';
+        if (layoutType === 'stage') return 'Panggung';
+        return 'Fasilitas Sekolah';
     }
 
     function hasPhysicalDoor(slug) {
-        return slug === 'kelas' || slug === 'media';
+        return slug.startsWith('kelas-') || slug.startsWith('lab-') || slug === 'media-center' || slug === 'ruang-konseling' || slug === 'ruang-passus';
     }
 
     return (
@@ -156,7 +158,7 @@ export default function Dashboard({ stats, rooms, users }) {
                             <CardTitle className="text-2xl">{stats.total_rooms}</CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <p className="text-xs text-zinc-500">Kelas, Media, Gazebo &amp; Meja Ngobrol</p>
+                            <p className="text-xs text-zinc-500">SMP Negeri 1 Cipanas</p>
                         </CardContent>
                     </Card>
                     <Card>
@@ -165,7 +167,7 @@ export default function Dashboard({ stats, rooms, users }) {
                             <CardTitle className="text-2xl">{stats.total_capacity}</CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <p className="text-xs text-zinc-500">40 Kelas • 20 Media • 10 Gazebo • 4×2 Meja</p>
+                            <p className="text-xs text-zinc-500">31 Kelas × 40 + Media + Gazebo</p>
                         </CardContent>
                     </Card>
                     <Card>

@@ -126,17 +126,16 @@ it('syncs participant coordinates and creates sfu session', function (): void {
 
     $this->actingAs($siswa)
         ->post('/space/sync', [
-            'room_slug' => 'gazebo',
-            'x' => -14.0,
-            'z' => 15.0,
+            'room_slug' => 'kelas-7a',
+            'x' => -32.0,
+            'z' => 39.0,
             'rot_y' => 0.0,
-            'seat_id' => 62,
-            'mic_on' => true,
-            'hand_raised' => false,
+            'seat_id' => 1100,
+            'mic_on' => false,
+            'hand_raised' => true,
         ])
         ->assertOk()
-        ->assertJsonPath('rooms.gazebo.capacity', 10)
-        ->assertJsonPath('rooms.meja-1.capacity', 2);
+        ->assertJsonPath('participants.0.room_slug', 'kelas-7a');
 
     $this->actingAs($siswa)
         ->post('/space/chat', ['message' => 'Halo teman-teman!'])
