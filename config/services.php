@@ -39,6 +39,8 @@ return [
         'app_id' => env('CLOUDFLARE_REALTIME_APP_ID'),
         'app_secret' => env('CLOUDFLARE_REALTIME_APP_SECRET'),
         'base_url' => env('CLOUDFLARE_REALTIME_BASE_URL', 'https://rtc.live.cloudflare.com/v1'),
+        'turn_key_id' => env('CLOUDFLARE_TURN_KEY_ID'),
+        'turn_api_token' => env('CLOUDFLARE_TURN_API_TOKEN'),
     ],
 
 ];

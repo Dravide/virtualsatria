@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 class CloudflareRealtimeService
@@ -33,19 +34,76 @@ class CloudflareRealtimeService
             $appId = (string) config('services.cloudflare_realtime.app_id');
             $appSecret = (string) config('services.cloudflare_realtime.app_secret');
 
-            return Http::baseUrl("{$baseUrl}/apps/{$appId}")
+            $session = Http::baseUrl("{$baseUrl}/apps/{$appId}")
                 ->withToken($appSecret)
                 ->acceptJson()
                 ->timeout(10)
                 ->send('POST', '/sessions/new')
                 ->throw()
                 ->json();
+
+            return [
+                ...(is_array($session) ? $session : []),
+                'iceServers' => $this->getIceServers(),
+            ];
         }
 
-        return $this->client()
+        $session = $this->client()
             ->post('/sessions/new', $payload)
             ->throw()
             ->json();
+
+        return [
+            ...(is_array($session) ? $session : []),
+            'iceServers' => $this->getIceServers(),
+        ];
+    }
+
+    /**
+     * Generate STUN + Cloudflare TURN (UDP/TCP/TLS 443) ICE servers so audio works across NAT/firewalls.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getIceServers(): array
+    {
+        $defaultStun = [
+            [
+                'urls' => [
+                    'stun:stun.cloudflare.com:3478',
+                    'stun:stun.l.google.com:19302',
+                ],
+            ],
+        ];
+
+        $turnKeyId = config('services.cloudflare_realtime.turn_key_id');
+        $turnApiToken = config('services.cloudflare_realtime.turn_api_token');
+
+        if (! filled($turnKeyId) || ! filled($turnApiToken)) {
+            return $defaultStun;
+        }
+
+        try {
+            return Cache::remember('cf_turn_ice_servers', 600, function () use ($turnKeyId, $turnApiToken, $defaultStun): array {
+                $baseUrl = rtrim((string) config('services.cloudflare_realtime.base_url'), '/');
+                $response = Http::withToken((string) $turnApiToken)
+                    ->acceptJson()
+                    ->timeout(6)
+                    ->post("{$baseUrl}/turn/keys/{$turnKeyId}/credentials/generate-ice-servers", [
+                        'ttl' => 86400,
+                    ]);
+
+                if ($response->successful()) {
+                    $iceServers = $response->json('iceServers');
+                    if (is_array($iceServers) && $iceServers !== []) {
+                        return $iceServers;
+                    }
+                }
+
+                return $defaultStun;
+            });
+        } catch (\Throwable) {
+            return $defaultStun;
+        }
     }
 
     /**

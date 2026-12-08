@@ -1,15 +1,20 @@
 <?php
 
 use App\Models\Room;
+use App\Models\SatriaBadge;
+use App\Models\SpacePresence;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
+    Cache::flush();
+
     Room::query()->updateOrCreate(
         ['slug' => 'kelas'],
         [
@@ -251,7 +256,10 @@ it('supports avatar customization, whiteboard updates, teacher summon, emoji rea
     $admin = User::factory()->admin()->create();
     $guru = User::factory()->guru()->create();
     $siswa = User::factory()->siswa()->create();
-    $room = Room::factory()->create(['slug' => 'kelas-7a', 'name' => 'Kelas 7-A']);
+    $room = Room::query()->firstOrCreate(
+        ['slug' => 'kelas-7a'],
+        ['name' => 'Kelas 7-A', 'layout_type' => 'classroom_grid', 'capacity' => 40, 'is_active' => true]
+    );
 
     // Admin creates & deletes trophy and mading post
     $this->actingAs($admin)
@@ -364,7 +372,7 @@ it('requires correct quiz answer to claim satria badge and records basketball mi
         ])
         ->assertRedirect();
 
-    $badge = \App\Models\SatriaBadge::query()->where('slug', 'kantin-uji')->firstOrFail();
+    $badge = SatriaBadge::query()->where('slug', 'kantin-uji')->firstOrFail();
 
     // Wrong answer rejected
     $this->actingAs($siswa)
@@ -405,7 +413,10 @@ it('requires correct quiz answer to claim satria badge and records basketball mi
 it('allows teachers to configure per-room learning mode and students to submit quiz answers', function (): void {
     $guru = User::factory()->guru()->create();
     $siswa = User::factory()->siswa()->create();
-    $room = Room::factory()->create(['slug' => 'kelas-8a', 'name' => 'Kelas 8-A']);
+    $room = Room::query()->firstOrCreate(
+        ['slug' => 'kelas-8a'],
+        ['name' => 'Kelas 8-A', 'layout_type' => 'classroom_grid', 'capacity' => 40, 'is_active' => true]
+    );
 
     // Siswa cannot toggle learning mode
     $this->actingAs($siswa)
@@ -459,4 +470,89 @@ it('allows teachers to configure per-room learning mode and students to submit q
     $syncResponse->assertJsonPath('rooms.kelas-8a.learning_mode_active', true);
     $syncResponse->assertJsonPath('rooms.kelas-8a.learning_payload.my_answer.answer', 'b');
     expect($syncResponse->json('rooms.kelas-8a.learning_payload.quiz_correct'))->toBeNull();
+});
+
+it('handles stateless /api/space/pulse with velocity vectors, rooms_ver delta skipping, and TURN iceServers', function (): void {
+    $siswa = User::factory()->siswa()->create();
+    Room::query()->firstOrCreate(
+        ['slug' => 'lapangan'],
+        ['name' => 'Lapangan SATRIA', 'layout_type' => 'open_space', 'capacity' => 200, 'is_active' => true]
+    );
+
+    // Visit /space to initialize active_client_token and live cache identity
+    $this->actingAs($siswa)->get('/space')->assertOk();
+    $presence = SpacePresence::query()->where('user_id', $siswa->id)->firstOrFail();
+    $token = $presence->active_client_token;
+
+    // Stateless pulse #1 returns full rooms + rooms_ver + velocity in participants
+    $firstPulse = $this->postJson('/api/space/pulse', [
+        'user_id' => $siswa->id,
+        'client_token' => $token,
+        'room_slug' => 'lapangan',
+        'x' => -30.5,
+        'z' => 8.25,
+        'vx' => 11.2,
+        'vz' => -2.4,
+        'rot_y' => 1.57,
+        'mic_on' => true,
+        'hand_raised' => false,
+    ])->assertOk();
+
+    $ver = $firstPulse->json('rooms_ver');
+    expect($ver)->toBeString()->not->toBeEmpty();
+    expect($firstPulse->json('rooms'))->toBeArray();
+
+    $selfInList = collect($firstPulse->json('participants'))->firstWhere('user_id', $siswa->id);
+    expect($selfInList['vx'])->toBe(11.2);
+    expect($selfInList['vz'])->toBe(-2.4);
+
+    // Stateless pulse #2 with matching rooms_ver omits heavy rooms payload
+    $secondPulse = $this->postJson('/api/space/pulse', [
+        'user_id' => $siswa->id,
+        'client_token' => $token,
+        'rooms_ver' => $ver,
+        'room_slug' => 'lapangan',
+        'x' => -28.5,
+        'z' => 7.8,
+        'vx' => 11.2,
+        'vz' => -2.4,
+        'rot_y' => 1.57,
+        'mic_on' => true,
+        'hand_raised' => false,
+    ])->assertOk();
+
+    expect($secondPulse->json('rooms'))->toBeNull();
+
+    // Outdated client_token is rejected as superseded
+    $this->postJson('/api/space/pulse', [
+        'user_id' => $siswa->id,
+        'client_token' => 'wrong-old-token-123',
+        'room_slug' => 'lapangan',
+        'x' => -28.5,
+        'z' => 7.8,
+        'rot_y' => 1.57,
+        'mic_on' => false,
+        'hand_raised' => false,
+    ])->assertOk()->assertJson(['superseded' => true]);
+
+    // Cloudflare TURN credentials are embedded in /space/sfu/sessions when configured
+    config()->set('services.cloudflare_realtime.app_id', 'cf-app-1');
+    config()->set('services.cloudflare_realtime.app_secret', 'cf-sec-1');
+    config()->set('services.cloudflare_realtime.turn_key_id', 'turn-key-1');
+    config()->set('services.cloudflare_realtime.turn_api_token', 'turn-tok-1');
+
+    Http::fake([
+        '*/sessions/new' => Http::response(['sessionId' => 'sess-turn-1'], 201),
+        '*/turn/keys/*/credentials/generate-ice-servers' => Http::response([
+            'iceServers' => [
+                ['urls' => ['turns:turn.cloudflare.com:5349?transport=tcp'], 'username' => 'u', 'credential' => 'c'],
+            ],
+        ], 201),
+    ]);
+
+    $this->actingAs($siswa)
+        ->postJson('/space/sfu/sessions', [])
+        ->assertOk()
+        ->assertJsonPath('sessionId', 'sess-turn-1')
+        ->assertJsonPath('iceServers.0.urls.0', 'turns:turn.cloudflare.com:5349?transport=tcp');
 });

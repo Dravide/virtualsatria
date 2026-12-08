@@ -50,6 +50,9 @@ export class CloudflareSfuAudioClient {
         this.desiredMicEnabled = false;
         this.lastSpeakers = [];
         this.retryTimer = null;
+        this.iceRecoveryTimer = null;
+        this.reconnecting = false;
+        this.destroyed = false;
         this.queue = Promise.resolve();
 
         this.unlockAudio = this.unlockAudio.bind(this);
@@ -196,14 +199,38 @@ export class CloudflareSfuAudioClient {
         this.simulated = Boolean(data.simulated);
 
         if (!this.simulated) {
+            const iceServers = Array.isArray(data.iceServers) && data.iceServers.length > 0
+                ? data.iceServers
+                : [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+
             this.pc = new RTCPeerConnection({
-                iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }],
+                iceServers,
                 bundlePolicy: 'max-bundle',
             });
 
-            this.audioContainer = document.createElement('div');
-            this.audioContainer.style.display = 'none';
-            document.body.appendChild(this.audioContainer);
+            this.pc.addEventListener('iceconnectionstatechange', () => {
+                if (this.destroyed || !this.pc) return;
+                const state = this.pc.iceConnectionState;
+                if (state === 'connected' || state === 'completed') {
+                    clearTimeout(this.iceRecoveryTimer);
+                } else if (state === 'failed') {
+                    clearTimeout(this.iceRecoveryTimer);
+                    this.recoverConnection();
+                } else if (state === 'disconnected') {
+                    clearTimeout(this.iceRecoveryTimer);
+                    this.iceRecoveryTimer = setTimeout(() => {
+                        if (this.pc && (this.pc.iceConnectionState === 'disconnected' || this.pc.iceConnectionState === 'failed')) {
+                            this.recoverConnection();
+                        }
+                    }, 5000);
+                }
+            });
+
+            if (!this.audioContainer) {
+                this.audioContainer = document.createElement('div');
+                this.audioContainer.style.display = 'none';
+                document.body.appendChild(this.audioContainer);
+            }
 
             window.addEventListener('pointerdown', this.unlockAudio, { passive: true });
             window.addEventListener('keydown', this.unlockAudio, { passive: true });
@@ -455,8 +482,42 @@ export class CloudflareSfuAudioClient {
         });
     }
 
+    async recoverConnection() {
+        if (this.reconnecting || this.destroyed) return;
+        this.reconnecting = true;
+        try {
+            clearTimeout(this.retryTimer);
+            clearTimeout(this.iceRecoveryTimer);
+            this.remoteEntries.forEach((entry) => {
+                entry.sourceNode?.disconnect();
+                entry.audioEl?.remove();
+            });
+            this.remoteEntries.clear();
+            this.subscribed.clear();
+            this.localStream?.getTracks().forEach((t) => t.stop());
+            this.localStream = null;
+            this.localTrack = null;
+            this.localTransceiver = null;
+            this.published = false;
+            this.pc?.close();
+            this.pc = null;
+            this.sessionId = null;
+
+            await this.init();
+            if (this.lastSpeakers.length > 0) {
+                this.syncRemoteSpeakers(this.lastSpeakers);
+            }
+        } catch {
+            // retry on next sync tick if network is still offline
+        } finally {
+            this.reconnecting = false;
+        }
+    }
+
     destroy() {
+        this.destroyed = true;
         clearTimeout(this.retryTimer);
+        clearTimeout(this.iceRecoveryTimer);
         window.removeEventListener('pointerdown', this.unlockAudio);
         window.removeEventListener('keydown', this.unlockAudio);
         this.localStream?.getTracks().forEach((t) => t.stop());

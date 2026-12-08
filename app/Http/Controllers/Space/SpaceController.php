@@ -17,7 +17,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -29,19 +28,54 @@ class SpaceController extends Controller
         $user = $request->user();
         $clientToken = Str::random(16);
 
+        $spawnRoom = $user->isGuru() ? 'panggung' : 'lapangan';
+        $spawnX = $user->isGuru() ? 5.0 : -34.0;
+        $spawnZ = $user->isGuru() ? 3.0 : 7.0;
+        $spawnRot = $user->isGuru() ? -1.57 : 3.14159;
+
         SpacePresence::query()->updateOrCreate(
             ['user_id' => $user->id],
             [
                 'active_client_token' => $clientToken,
-                'room_slug' => $user->isGuru() ? 'panggung' : 'lapangan',
-                'x' => $user->isGuru() ? 5 : -34,
-                'z' => $user->isGuru() ? 3 : 7,
-                'rot_y' => $user->isGuru() ? -1.57 : 3.14159,
+                'room_slug' => $spawnRoom,
+                'x' => $spawnX,
+                'z' => $spawnZ,
+                'rot_y' => $spawnRot,
                 'mic_on' => $user->isGuru(),
                 'mic_allowed' => $user->isGuru(),
                 'last_seen_at' => now(),
             ]
         );
+
+        $this->cacheClientIdentity($user, $clientToken);
+        $this->registerActiveUid($user->id);
+        $nowMs = (int) round(microtime(true) * 1000);
+        Cache::put("space_p:{$user->id}", [
+            'user_id' => $user->id,
+            'name' => $user->name,
+            'gender' => $user->gender?->value ?? 'L',
+            'role' => $user->role->value,
+            'color' => $user->avatar_color,
+            'accessory' => $user->accessory ?? 'none',
+            'room_slug' => $spawnRoom,
+            'x' => $spawnX,
+            'z' => $spawnZ,
+            'vx' => 0.0,
+            'vz' => 0.0,
+            'rot_y' => $spawnRot,
+            'seat_id' => null,
+            'mic_on' => $user->isGuru(),
+            'mic_allowed' => $user->isGuru(),
+            'hand_raised' => false,
+            'chat_message' => null,
+            'chat_expires_ms' => 0,
+            'emoji_reaction' => null,
+            'emoji_expires_ms' => 0,
+            'sfu_session_id' => null,
+            'sfu_track_name' => null,
+            'last_seen_ms' => $nowMs,
+            'last_db_flush_ms' => $nowMs,
+        ], 300);
 
         return Inertia::render('Space/Index', [
             'rooms' => $this->serializeRooms(),
@@ -74,6 +108,8 @@ class SpaceController extends Controller
             'room_slug' => ['required', 'string', 'max:60', 'alpha_dash'],
             'x' => ['required', 'numeric', 'between:-70,70'],
             'z' => ['required', 'numeric', 'between:-70,80'],
+            'vx' => ['nullable', 'numeric', 'between:-30,30'],
+            'vz' => ['nullable', 'numeric', 'between:-30,30'],
             'rot_y' => ['required', 'numeric'],
             'seat_id' => ['nullable', 'integer', 'min:1', 'max:2000'],
             'mic_on' => ['required', 'boolean'],
@@ -128,8 +164,189 @@ class SpaceController extends Controller
 
         $presence->save();
 
+        $nowMs = (int) round(microtime(true) * 1000);
+        $this->registerActiveUid($user->id);
+        Cache::put("space_p:{$user->id}", [
+            'user_id' => $user->id,
+            'name' => $user->name,
+            'gender' => $user->gender?->value ?? 'L',
+            'role' => $user->role->value,
+            'color' => $user->avatar_color,
+            'accessory' => $user->accessory ?? 'none',
+            'room_slug' => $presence->room_slug,
+            'x' => (float) $presence->x,
+            'z' => (float) $presence->z,
+            'vx' => (float) ($validated['vx'] ?? 0),
+            'vz' => (float) ($validated['vz'] ?? 0),
+            'rot_y' => (float) $presence->rot_y,
+            'seat_id' => $presence->seat_id,
+            'mic_on' => (bool) $presence->mic_on,
+            'mic_allowed' => (bool) $presence->mic_allowed,
+            'hand_raised' => (bool) $presence->hand_raised,
+            'chat_message' => ($presence->chat_expires_at && $presence->chat_expires_at->isFuture()) ? $presence->chat_message : null,
+            'chat_expires_ms' => $presence->chat_expires_at ? $presence->chat_expires_at->getTimestampMs() : 0,
+            'emoji_reaction' => ($presence->emoji_expires_at && $presence->emoji_expires_at->isFuture()) ? $presence->emoji_reaction : null,
+            'emoji_expires_ms' => $presence->emoji_expires_at ? $presence->emoji_expires_at->getTimestampMs() : 0,
+            'sfu_session_id' => $presence->sfu_session_id,
+            'sfu_track_name' => $presence->sfu_track_name,
+            'last_seen_ms' => $nowMs,
+            'last_db_flush_ms' => $nowMs,
+        ], 300);
+
         return response()->json([
             'rooms' => $this->serializeRooms(),
+            'participants' => $this->serializeParticipants(),
+            'active_summon' => Cache::get('space_summon'),
+        ]);
+    }
+
+    /**
+     * Stateless high-frequency movement & audio pulse (bypasses session locking and throttles SQL writes).
+     */
+    public function pulse(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'integer', 'min:1'],
+            'client_token' => ['required', 'string', 'min:8', 'max:32'],
+            'rooms_ver' => ['nullable', 'string', 'max:40'],
+            'room_slug' => ['required', 'string', 'max:60', 'alpha_dash'],
+            'x' => ['required', 'numeric', 'between:-70,70'],
+            'z' => ['required', 'numeric', 'between:-70,80'],
+            'vx' => ['nullable', 'numeric', 'between:-30,30'],
+            'vz' => ['nullable', 'numeric', 'between:-30,30'],
+            'rot_y' => ['required', 'numeric'],
+            'seat_id' => ['nullable', 'integer', 'min:1', 'max:2000'],
+            'mic_on' => ['required', 'boolean'],
+            'hand_raised' => ['required', 'boolean'],
+            'chat_message' => ['nullable', 'string', 'max:140'],
+            'emoji_reaction' => ['nullable', 'string', 'max:16'],
+            'sfu_session_id' => ['nullable', 'string', 'max:120'],
+            'sfu_track_name' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $userId = (int) $validated['user_id'];
+        $meta = Cache::get("space_client:{$userId}");
+
+        if (! is_array($meta)) {
+            $dbPresence = SpacePresence::query()->with('user')->where('user_id', $userId)->first();
+            if (! $dbPresence || ! $dbPresence->user || ! $dbPresence->user->is_active || ! $dbPresence->active_client_token) {
+                return response()->json(['message' => 'Unauthenticated'], 401);
+            }
+            $meta = $this->cacheClientIdentity($dbPresence->user, $dbPresence->active_client_token);
+        }
+
+        if (! hash_equals((string) ($meta['token'] ?? ''), (string) $validated['client_token'])) {
+            return response()->json([
+                'superseded' => true,
+            ]);
+        }
+
+        $nowMs = (int) round(microtime(true) * 1000);
+        $prev = Cache::get("space_p:{$userId}");
+        if (! is_array($prev)) {
+            $dbP = SpacePresence::query()->where('user_id', $userId)->first();
+            $prev = [
+                'mic_allowed' => $meta['role'] === UserRole::Guru->value || ($dbP?->mic_allowed ?? false),
+                'chat_message' => ($dbP?->chat_expires_at && $dbP->chat_expires_at->isFuture()) ? $dbP->chat_message : null,
+                'chat_expires_ms' => $dbP?->chat_expires_at ? $dbP->chat_expires_at->getTimestampMs() : 0,
+                'emoji_reaction' => ($dbP?->emoji_expires_at && $dbP->emoji_expires_at->isFuture()) ? $dbP->emoji_reaction : null,
+                'emoji_expires_ms' => $dbP?->emoji_expires_at ? $dbP->emoji_expires_at->getTimestampMs() : 0,
+                'last_db_flush_ms' => 0,
+            ];
+        }
+
+        $isSiswa = ($meta['role'] ?? 'siswa') === UserRole::Siswa->value;
+        $isGuru = ($meta['role'] ?? '') === UserRole::Guru->value;
+        $micAllowed = $isGuru ? true : (bool) ($prev['mic_allowed'] ?? false);
+
+        $chatMessage = ($prev['chat_expires_ms'] ?? 0) > $nowMs ? ($prev['chat_message'] ?? null) : null;
+        $chatExpiresMs = ($prev['chat_expires_ms'] ?? 0) > $nowMs ? (int) $prev['chat_expires_ms'] : 0;
+        $hasNewChat = filled($validated['chat_message'] ?? null);
+        if ($hasNewChat) {
+            $chatMessage = trim((string) $validated['chat_message']);
+            $chatExpiresMs = $nowMs + 10000;
+        }
+
+        $emojiReaction = ($prev['emoji_expires_ms'] ?? 0) > $nowMs ? ($prev['emoji_reaction'] ?? null) : null;
+        $emojiExpiresMs = ($prev['emoji_expires_ms'] ?? 0) > $nowMs ? (int) $prev['emoji_expires_ms'] : 0;
+        $hasNewEmoji = filled($validated['emoji_reaction'] ?? null);
+        if ($hasNewEmoji) {
+            $emojiReaction = trim((string) $validated['emoji_reaction']);
+            $emojiExpiresMs = $nowMs + 4000;
+        }
+
+        $nextEntry = [
+            'user_id' => $userId,
+            'name' => $meta['name'],
+            'gender' => $meta['gender'],
+            'role' => $meta['role'],
+            'color' => $meta['color'],
+            'accessory' => $meta['accessory'],
+            'room_slug' => $validated['room_slug'],
+            'x' => (float) $validated['x'],
+            'z' => (float) $validated['z'],
+            'vx' => (float) ($validated['vx'] ?? 0),
+            'vz' => (float) ($validated['vz'] ?? 0),
+            'rot_y' => (float) $validated['rot_y'],
+            'seat_id' => $validated['seat_id'] ?? null,
+            'mic_on' => (bool) $validated['mic_on'],
+            'mic_allowed' => $micAllowed,
+            'hand_raised' => $isSiswa ? (bool) $validated['hand_raised'] : false,
+            'chat_message' => $chatMessage,
+            'chat_expires_ms' => $chatExpiresMs,
+            'emoji_reaction' => $emojiReaction,
+            'emoji_expires_ms' => $emojiExpiresMs,
+            'sfu_session_id' => $validated['sfu_session_id'] ?? null,
+            'sfu_track_name' => $validated['sfu_track_name'] ?? null,
+            'last_seen_ms' => $nowMs,
+            'last_db_flush_ms' => (int) ($prev['last_db_flush_ms'] ?? 0),
+        ];
+
+        $importantChanged = $hasNewChat
+            || $hasNewEmoji
+            || ($prev['room_slug'] ?? null) !== $nextEntry['room_slug']
+            || ($prev['seat_id'] ?? null) !== $nextEntry['seat_id']
+            || ($prev['mic_on'] ?? null) !== $nextEntry['mic_on']
+            || ($prev['hand_raised'] ?? null) !== $nextEntry['hand_raised']
+            || ($prev['sfu_track_name'] ?? null) !== $nextEntry['sfu_track_name'];
+
+        if ($importantChanged || ($nowMs - $nextEntry['last_db_flush_ms']) >= 5000) {
+            $nextEntry['last_db_flush_ms'] = $nowMs;
+            $dbUpdate = [
+                'room_slug' => $nextEntry['room_slug'],
+                'x' => $nextEntry['x'],
+                'z' => $nextEntry['z'],
+                'rot_y' => $nextEntry['rot_y'],
+                'seat_id' => $nextEntry['seat_id'],
+                'mic_on' => $nextEntry['mic_on'],
+                'hand_raised' => $nextEntry['hand_raised'],
+                'sfu_session_id' => $nextEntry['sfu_session_id'],
+                'sfu_track_name' => $nextEntry['sfu_track_name'],
+                'last_seen_at' => now(),
+            ];
+            if ($hasNewChat) {
+                $dbUpdate['chat_message'] = $chatMessage;
+                $dbUpdate['chat_expires_at'] = now()->addSeconds(10);
+            }
+            if ($hasNewEmoji) {
+                $dbUpdate['emoji_reaction'] = $emojiReaction;
+                $dbUpdate['emoji_expires_at'] = now()->addSeconds(4);
+            }
+            SpacePresence::query()->updateOrCreate(['user_id' => $userId], $dbUpdate);
+        }
+
+        $this->registerActiveUid($userId);
+        Cache::put("space_p:{$userId}", $nextEntry, 300);
+
+        $roomsBundle = $this->getBaseRoomsBundle();
+        $clientVer = $validated['rooms_ver'] ?? null;
+        $sendRooms = ($clientVer === null || $clientVer !== $roomsBundle['ver'])
+            ? $this->formatRoomsForRole($roomsBundle['rooms'], $isSiswa, $userId)
+            : null;
+
+        return response()->json([
+            'rooms_ver' => $roomsBundle['ver'],
+            'rooms' => $sendRooms,
             'participants' => $this->serializeParticipants(),
             'active_summon' => Cache::get('space_summon'),
         ]);
@@ -171,6 +388,14 @@ class SpaceController extends Controller
             'hand_raised' => false,
         ]);
 
+        $cachedP = Cache::get("space_p:{$user->id}");
+        if (is_array($cachedP)) {
+            $cachedP['mic_allowed'] = $nextAllowed;
+            $cachedP['mic_on'] = $nextAllowed;
+            $cachedP['hand_raised'] = false;
+            Cache::put("space_p:{$user->id}", $cachedP, 300);
+        }
+
         return response()->json([
             'user_id' => $user->id,
             'mic_allowed' => $nextAllowed,
@@ -195,6 +420,13 @@ class SpaceController extends Controller
             ]
         );
 
+        $cachedP = Cache::get("space_p:{$request->user()->id}");
+        if (is_array($cachedP)) {
+            $cachedP['chat_message'] = $message;
+            $cachedP['chat_expires_ms'] = $expiresAt->getTimestampMs();
+            Cache::put("space_p:{$request->user()->id}", $cachedP, 300);
+        }
+
         return response()->json([
             'chat_message' => $message,
             'chat_expires_at' => $expiresAt->toIso8601String(),
@@ -212,6 +444,20 @@ class SpaceController extends Controller
             'accessory' => $validated['accessory'],
             'avatar_color' => $validated['avatar_color'],
         ]);
+
+        $uid = $request->user()->id;
+        $meta = Cache::get("space_client:{$uid}");
+        if (is_array($meta)) {
+            $meta['accessory'] = $validated['accessory'];
+            $meta['color'] = $validated['avatar_color'];
+            Cache::put("space_client:{$uid}", $meta, 7200);
+        }
+        $cachedP = Cache::get("space_p:{$uid}");
+        if (is_array($cachedP)) {
+            $cachedP['accessory'] = $validated['accessory'];
+            $cachedP['color'] = $validated['avatar_color'];
+            Cache::put("space_p:{$uid}", $cachedP, 300);
+        }
 
         return response()->json([
             'accessory' => $validated['accessory'],
@@ -335,7 +581,7 @@ class SpaceController extends Controller
         $path = $file->store("learning-slides/{$room->slug}", 'public');
 
         return response()->json([
-            'url' => '/storage/' . ltrim($path, '/'),
+            'url' => '/storage/'.ltrim($path, '/'),
             'filename' => $file->getClientOriginalName(),
             'ext' => strtolower($file->getClientOriginalExtension()),
         ]);
@@ -380,15 +626,42 @@ class SpaceController extends Controller
     }
 
     /**
-     * @return array<string, array<string, mixed>>
+     * @return array<string, mixed>
      */
-    private function serializeRooms(): array
+    private function cacheClientIdentity(User $user, string $token): array
     {
-        $user = auth()->user();
-        $isSiswa = $user && $user->isSiswa();
+        $meta = [
+            'token' => $token,
+            'name' => $user->name,
+            'gender' => $user->gender?->value ?? 'L',
+            'role' => $user->role->value,
+            'color' => $user->avatar_color,
+            'accessory' => $user->accessory ?? 'none',
+        ];
+        Cache::put("space_client:{$user->id}", $meta, 7200);
 
-        $baseRooms = Cache::remember('space_rooms_base', 5, function (): array {
-            return Room::query()
+        return $meta;
+    }
+
+    private function registerActiveUid(int $userId): void
+    {
+        $uids = Cache::get('space_active_uids', []);
+        if (! is_array($uids)) {
+            $uids = [];
+        }
+        if (! in_array($userId, $uids, true)) {
+            $uids[] = $userId;
+            Cache::put('space_active_uids', array_values(array_unique($uids)), 600);
+        }
+    }
+
+    /**
+     * @return array{ver: string, rooms: array<string, array<string, mixed>>}
+     */
+    private function getBaseRoomsBundle(): array
+    {
+        return Cache::remember('space_rooms_base', 5, function (): array {
+            $rooms = Room::query()
                 ->where('is_active', true)
                 ->get()
                 ->mapWithKeys(fn (Room $room): array => [
@@ -406,13 +679,25 @@ class SpaceController extends Controller
                     ],
                 ])
                 ->all();
-        });
 
+            return [
+                'ver' => substr(md5(json_encode($rooms) ?: ''), 0, 12),
+                'rooms' => $rooms,
+            ];
+        });
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $baseRooms
+     * @return array<string, array<string, mixed>>
+     */
+    private function formatRoomsForRole(array $baseRooms, bool $isSiswa, int $userId): array
+    {
         if (! $isSiswa) {
             return $baseRooms;
         }
 
-        $uid = (string) $user->id;
+        $uid = (string) $userId;
         foreach ($baseRooms as $slug => $roomData) {
             $payload = $roomData['learning_payload'] ?? null;
             if (is_array($payload)) {
@@ -427,39 +712,105 @@ class SpaceController extends Controller
     }
 
     /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function serializeRooms(): array
+    {
+        $user = auth()->user();
+        $isSiswa = $user && $user->isSiswa();
+        $bundle = $this->getBaseRoomsBundle();
+
+        return $this->formatRoomsForRole($bundle['rooms'], (bool) $isSiswa, (int) ($user?->id ?? 0));
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function serializeParticipants(): array
     {
-        return Cache::remember('space_participants_snap', now()->addMilliseconds(300), function (): array {
+        $nowMs = (int) round(microtime(true) * 1000);
+        $cutoffMs = $nowMs - 300000;
+
+        $dbFallback = Cache::remember('space_db_presences_fallback', 3, function (): array {
             return SpacePresence::query()
                 ->with('user:id,name,gender,role,avatar_color,accessory')
                 ->where('last_seen_at', '>=', now()->subMinutes(5))
                 ->get()
                 ->filter(fn (SpacePresence $p): bool => $p->user !== null)
-                ->map(fn (SpacePresence $p): array => [
-                    'user_id' => $p->user_id,
-                    'name' => $p->user->name,
-                    'gender' => $p->user->gender?->value ?? 'L',
-                    'role' => $p->user->role->value,
-                    'color' => $p->user->avatar_color,
-                    'accessory' => $p->user->accessory ?? 'none',
-                    'room_slug' => $p->room_slug,
-                    'x' => $p->x,
-                    'z' => $p->z,
-                    'rot_y' => $p->rot_y,
-                    'seat_id' => $p->seat_id,
-                    'mic_on' => $p->mic_on,
-                    'mic_allowed' => $p->mic_allowed,
-                    'hand_raised' => $p->hand_raised,
-                    'chat_message' => ($p->chat_expires_at && $p->chat_expires_at->isFuture()) ? $p->chat_message : null,
-                    'emoji_reaction' => ($p->emoji_expires_at && $p->emoji_expires_at->isFuture()) ? $p->emoji_reaction : null,
-                    'sfu_session_id' => $p->sfu_session_id,
-                    'sfu_track_name' => $p->sfu_track_name,
+                ->mapWithKeys(fn (SpacePresence $p): array => [
+                    $p->user_id => [
+                        'user_id' => $p->user_id,
+                        'name' => $p->user->name,
+                        'gender' => $p->user->gender?->value ?? 'L',
+                        'role' => $p->user->role->value,
+                        'color' => $p->user->avatar_color,
+                        'accessory' => $p->user->accessory ?? 'none',
+                        'room_slug' => $p->room_slug,
+                        'x' => (float) $p->x,
+                        'z' => (float) $p->z,
+                        'vx' => 0.0,
+                        'vz' => 0.0,
+                        'rot_y' => (float) $p->rot_y,
+                        'seat_id' => $p->seat_id,
+                        'mic_on' => (bool) $p->mic_on,
+                        'mic_allowed' => (bool) $p->mic_allowed,
+                        'hand_raised' => (bool) $p->hand_raised,
+                        'chat_message' => ($p->chat_expires_at && $p->chat_expires_at->isFuture()) ? $p->chat_message : null,
+                        'emoji_reaction' => ($p->emoji_expires_at && $p->emoji_expires_at->isFuture()) ? $p->emoji_reaction : null,
+                        'sfu_session_id' => $p->sfu_session_id,
+                        'sfu_track_name' => $p->sfu_track_name,
+                    ],
                 ])
-                ->values()
                 ->all();
         });
+
+        $activeUids = Cache::get('space_active_uids', []);
+        if (! is_array($activeUids)) {
+            $activeUids = [];
+        }
+        $allUids = array_values(array_unique(array_merge(array_keys($dbFallback), $activeUids)));
+        if ($allUids === []) {
+            return [];
+        }
+
+        $cacheKeys = array_map(fn (int $uid): string => "space_p:{$uid}", $allUids);
+        $liveMap = Cache::many($cacheKeys);
+
+        $result = [];
+        foreach ($allUids as $uid) {
+            $live = $liveMap["space_p:{$uid}"] ?? null;
+            if (is_array($live)) {
+                if (($live['last_seen_ms'] ?? 0) < $cutoffMs) {
+                    continue;
+                }
+                $result[] = [
+                    'user_id' => $live['user_id'],
+                    'name' => $live['name'],
+                    'gender' => $live['gender'],
+                    'role' => $live['role'],
+                    'color' => $live['color'],
+                    'accessory' => $live['accessory'] ?? 'none',
+                    'room_slug' => $live['room_slug'],
+                    'x' => $live['x'],
+                    'z' => $live['z'],
+                    'vx' => $live['vx'] ?? 0.0,
+                    'vz' => $live['vz'] ?? 0.0,
+                    'rot_y' => $live['rot_y'],
+                    'seat_id' => $live['seat_id'],
+                    'mic_on' => $live['mic_on'],
+                    'mic_allowed' => $live['mic_allowed'],
+                    'hand_raised' => $live['hand_raised'],
+                    'chat_message' => (($live['chat_expires_ms'] ?? 0) > $nowMs) ? $live['chat_message'] : null,
+                    'emoji_reaction' => (($live['emoji_expires_ms'] ?? 0) > $nowMs) ? $live['emoji_reaction'] : null,
+                    'sfu_session_id' => $live['sfu_session_id'],
+                    'sfu_track_name' => $live['sfu_track_name'],
+                ];
+            } elseif (isset($dbFallback[$uid])) {
+                $result[] = $dbFallback[$uid];
+            }
+        }
+
+        return $result;
     }
 
     public function claimBadge(Request $request, SatriaBadge $satriaBadge): JsonResponse

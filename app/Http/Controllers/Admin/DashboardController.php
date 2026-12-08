@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\UserSpreadsheetImporter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -186,6 +187,7 @@ class DashboardController extends Controller
     public function toggleRoomLock(Room $room): RedirectResponse
     {
         $room->update(['door_locked' => ! $room->door_locked]);
+        Cache::forget('space_rooms_base');
 
         return back()->with('success', "Status pintu {$room->name} diperbarui.");
     }
@@ -205,6 +207,8 @@ class DashboardController extends Controller
                     ->orWhereIn('slug', ['media-center', 'ruang-konseling', 'ruang-passus']);
             })
             ->update(['door_locked' => $locked]);
+
+        Cache::forget('space_rooms_base');
 
         $label = $locked ? 'ditutup' : 'dibuka';
 

@@ -5,6 +5,42 @@ import { buildCampusMap } from '../../lib/campusMap';
 import { CloudflareSfuAudioClient } from '../../lib/cloudflareSfu';
 import { createSchoolAvatar, updateSchoolAvatarAppearance, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
 
+const OUTDOOR_ZONES = new Set(['yard', 'lapangan', 'panggung', 'gazebo-taman']);
+
+function canHearRemoteSpeaker(p, myUserId, myRoom, mx, mz) {
+    if (p.user_id === myUserId || !p.mic_on || !p.sfu_session_id || !p.sfu_track_name) {
+        return false;
+    }
+
+    const myOutdoor = OUTDOOR_ZONES.has(myRoom);
+    const speakerOutdoor = OUTDOOR_ZONES.has(p.room_slug);
+
+    // Indoor rooms remain isolated per classroom/lab so lessons don't leak across walls
+    if (!myOutdoor || !speakerOutdoor) {
+        return p.room_slug === myRoom;
+    }
+
+    const dist = Math.hypot((p.x || 0) - mx, (p.z || 0) - mz);
+
+    // Panggung broadcasts across all outdoor zones (Lapangan, Yard, Gazebo)
+    if (p.room_slug === 'panggung') {
+        return dist <= 75;
+    }
+
+    // Speaker on Panggung can hear active voices from Lapangan & nearby Yard
+    if (myRoom === 'panggung') {
+        return dist <= 52;
+    }
+
+    //Guru/Admin outdoor announcements carry further than student proximity chat
+    if (p.role === 'guru' || p.role === 'admin') {
+        return dist <= 45;
+    }
+
+    // Seamless outdoor proximity audio across yard <-> lapangan <-> gazebo-taman
+    return dist <= 30;
+}
+
 function csrfHeaders() {
     const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
     return {
@@ -117,6 +153,9 @@ export default function SpaceIndex({
     const roomsRef = useRef(initialRooms);
     const participantsRef = useRef(initialParticipants);
     const mePosRef = useRef({ x: isGuruOrAdmin ? 5 : -34, z: isGuruOrAdmin ? 3 : 7 });
+    const uiRoomRef = useRef(isGuruOrAdmin ? 'panggung' : 'lapangan');
+    const lastAudioSigRef = useRef('');
+    const [subCountState, setSubCountState] = useState(0);
     const lastSummonIdRef = useRef(initialSummon?.id ?? null);
     const alwaysFpsRef = useRef(false);
     const lastParticipantsSigRef = useRef('');
@@ -166,27 +205,37 @@ export default function SpaceIndex({
     }, [uiState.micOn, uiState.isTeacherRoom, uiState.micAllowed, isGuruOrAdmin]);
 
     useEffect(() => {
-        const candidates = participantsState.filter((p) => {
-            if (p.user_id === meUser.id || !p.mic_on || !p.sfu_session_id || !p.sfu_track_name) return false;
-            if (p.room_slug === uiState.room) return true;
-            // Panggung broadcasts directly to everyone in Lapangan SATRIA
-            if (uiState.room === 'lapangan' && p.room_slug === 'panggung') return true;
-            return false;
-        });
+        uiRoomRef.current = uiState.room;
+    }, [uiState.room]);
 
-        // Prioritize Guru/Admin speakers first, then nearest classmates (max 8 concurrent WebRTC audio tracks)
-        const mx = mePosRef.current.x;
-        const mz = mePosRef.current.z;
-        const speakersInRoom = [...candidates]
-            .sort((a, b) => {
-                const aPri = a.role === 'guru' || a.role === 'admin' ? 0 : 1;
-                const bPri = b.role === 'guru' || b.role === 'admin' ? 0 : 1;
-                if (aPri !== bPri) return aPri - bPri;
-                return Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz);
-            })
-            .slice(0, 8);
+    useEffect(() => {
+        function reconcileProximityAudio() {
+            const list = participantsRef.current || [];
+            const myRoom = uiRoomRef.current;
+            const mx = mePosRef.current.x;
+            const mz = mePosRef.current.z;
 
-        sfuClientRef.current?.syncRemoteSpeakers(speakersInRoom);
+            const candidates = list.filter((p) => canHearRemoteSpeaker(p, meUser.id, myRoom, mx, mz));
+            const selected = [...candidates]
+                .sort((a, b) => {
+                    const aPri = a.room_slug === 'panggung' ? 0 : (a.role === 'guru' || a.role === 'admin' ? 1 : 2);
+                    const bPri = b.room_slug === 'panggung' ? 0 : (b.role === 'guru' || b.role === 'admin' ? 1 : 2);
+                    if (aPri !== bPri) return aPri - bPri;
+                    return Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz);
+                })
+                .slice(0, 8);
+
+            const sig = selected.map((s) => `${s.sfu_session_id}:${s.sfu_track_name}`).join('|');
+            if (sig !== lastAudioSigRef.current) {
+                lastAudioSigRef.current = sig;
+                setSubCountState(selected.length);
+                sfuClientRef.current?.syncRemoteSpeakers(selected);
+            }
+        }
+
+        reconcileProximityAudio();
+        const timer = setInterval(reconcileProximityAudio, 1200);
+        return () => clearInterval(timer);
     }, [participantsState, uiState.room, meUser.id]);
 
     useEffect(() => {
@@ -271,6 +320,8 @@ export default function SpaceIndex({
             x: isGuruOrAdmin ? 5 : -34 + spawnOffsetX,
             y: isGuruOrAdmin ? 0.98 : 0,
             z: isGuruOrAdmin ? 3 : 7,
+            vx: 0,
+            vz: 0,
             rotY: isGuruOrAdmin ? -Math.PI / 2 : Math.PI,
             fpsYaw: isGuruOrAdmin ? -Math.PI / 2 : Math.PI,
             fpsPitch: -0.04,
@@ -796,7 +847,8 @@ export default function SpaceIndex({
         let syncTimer = null;
         let lastSentX = localActor.x;
         let lastSentZ = localActor.z;
-        let lastSentMovingAt = 0;
+        let lastSentMovingAt = Date.now();
+        let roomsVer = null;
 
         async function runSync() {
             if (syncDisposed || isSupersededTab) return;
@@ -805,20 +857,31 @@ export default function SpaceIndex({
             const isPub = Boolean(sfuClientRef.current?.isPublished());
             const outgoingChat = localActor.pendingChat;
             const outgoingEmoji = localActor.pendingEmoji;
-            if (Math.hypot(localActor.x - lastSentX, localActor.z - lastSentZ) > 0.05) {
+            if (
+                Math.hypot(localActor.x - lastSentX, localActor.z - lastSentZ) > 0.04 ||
+                Math.hypot(localActor.vx, localActor.vz) > 0.2
+            ) {
                 lastSentX = localActor.x;
                 lastSentZ = localActor.z;
                 lastSentMovingAt = Date.now();
             }
+            const useFastPulse = Boolean(clientToken);
+            const endpoint = useFastPulse ? '/api/space/pulse' : '/space/sync';
             try {
-                const res = await fetch('/space/sync', {
+                const res = await fetch(endpoint, {
                     method: 'POST',
-                    headers: csrfHeaders(),
+                    headers: useFastPulse
+                        ? { 'Content-Type': 'application/json', Accept: 'application/json' }
+                        : csrfHeaders(),
                     body: JSON.stringify({
+                        user_id: meUser.id,
                         client_token: clientToken || null,
+                        rooms_ver: roomsVer,
                         room_slug: rm,
                         x: Number(localActor.x.toFixed(2)),
                         z: Number(localActor.z.toFixed(2)),
+                        vx: Number(localActor.vx.toFixed(2)),
+                        vz: Number(localActor.vz.toFixed(2)),
                         rot_y: Number(localActor.rotY.toFixed(3)),
                         seat_id: localActor.seatId,
                         mic_on: spk && localActor.micOn,
@@ -841,6 +904,9 @@ export default function SpaceIndex({
                         isSupersededTab = true;
                         setNotice('⚠️ Akun ini aktif di perangkat/tab lain.');
                         return;
+                    }
+                    if (data?.rooms_ver) {
+                        roomsVer = data.rooms_ver;
                     }
                     const nextSummon = data?.active_summon || null;
                     const nextSummonId = nextSummon?.id ?? null;
@@ -886,8 +952,12 @@ export default function SpaceIndex({
                 // ignore transient network errors
             } finally {
                 if (!syncDisposed && !isSupersededTab) {
-                    const recentlyMoved = Date.now() - lastSentMovingAt < 2500 || localActor.targetX !== null;
-                    syncTimer = setTimeout(runSync, recentlyMoved ? 420 : 800);
+                    const recentlyActive =
+                        Date.now() - lastSentMovingAt < 2200 ||
+                        localActor.targetX !== null ||
+                        Boolean(outgoingChat) ||
+                        Boolean(outgoingEmoji);
+                    syncTimer = setTimeout(runSync, recentlyActive ? 180 : 650);
                 }
             }
         }
@@ -911,11 +981,11 @@ export default function SpaceIndex({
             const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
             lastTime = now;
             const nowMs = Date.now();
-            const remoteSmooth = 1 - Math.exp(-5.5 * dt);
+            const remoteChase = 1 - Math.exp(-12.5 * dt);
             const rotSmooth = 1 - Math.exp(-16 * dt);
             const camSmooth = 1 - Math.exp(-9.0 * dt);
-            mePosRef.current.x = localActor.x;
-            mePosRef.current.z = localActor.z;
+            const prevLocalX = localActor.x;
+            const prevLocalZ = localActor.z;
 
             campus.updateDoors(roomsRef.current);
 
@@ -1004,6 +1074,18 @@ export default function SpaceIndex({
                     pushUiSnapshot();
                 }
             }
+
+            const instVx = (localActor.x - prevLocalX) / dt;
+            const instVz = (localActor.z - prevLocalZ) / dt;
+            if (Math.hypot(instVx, instVz) > 28) {
+                localActor.vx = 0;
+                localActor.vz = 0;
+            } else {
+                localActor.vx = localActor.vx * 0.45 + instVx * 0.55;
+                localActor.vz = localActor.vz * 0.45 + instVz * 0.55;
+            }
+            mePosRef.current.x = localActor.x;
+            mePosRef.current.z = localActor.z;
 
             const baseY = localActor.y;
             const localSpk = canLocalSpeak() && localActor.micOn;
@@ -1101,12 +1183,14 @@ export default function SpaceIndex({
                         x: p.x,
                         z: p.z,
                         rotY: p.rot_y,
-                        targetX: p.x,
-                        targetZ: p.z,
-                        targetRotY: p.rot_y,
+                        packetX: p.x,
+                        packetZ: p.z,
+                        packetRotY: p.rot_y,
+                        packetAt: now,
+                        vx: p.vx || 0,
+                        vz: p.vz || 0,
                         seatId: p.seat_id,
                         walkPhase: 0,
-                        movingUntil: 0,
                         lastSeenAt: now,
                         mesh,
                         lbl: createLabelWrap(false),
@@ -1117,26 +1201,47 @@ export default function SpaceIndex({
                 rem.lastSeenAt = now;
                 rem.seatId = p.seat_id;
 
-                if (Math.hypot(p.x - rem.targetX, p.z - rem.targetZ) > 0.03 && !p.seat_id) {
-                    rem.movingUntil = now + 700;
-                }
-                rem.targetX = p.x;
-                rem.targetZ = p.z;
-                rem.targetRotY = p.rot_y;
-
-                const dist = Math.hypot(rem.targetX - rem.x, rem.targetZ - rem.z);
-                if (dist > 9 || dist < 0.01) {
-                    rem.x = rem.targetX;
-                    rem.z = rem.targetZ;
+                // Detect freshly arrived server packet & update dead-reckoning anchor + velocity
+                if (
+                    Math.abs(p.x - rem.packetX) > 0.005 ||
+                    Math.abs(p.z - rem.packetZ) > 0.005 ||
+                    Math.abs((p.vx || 0) - rem.vx) > 0.05 ||
+                    Math.abs((p.vz || 0) - rem.vz) > 0.05
+                ) {
+                    const elapsedSec = Math.max(0.08, (now - rem.packetAt) / 1000);
+                    const hasServerVel = p.vx !== undefined || p.vz !== undefined;
+                    rem.vx = hasServerVel ? (p.vx || 0) : Math.max(-18, Math.min(18, (p.x - rem.packetX) / elapsedSec));
+                    rem.vz = hasServerVel ? (p.vz || 0) : Math.max(-18, Math.min(18, (p.z - rem.packetZ) / elapsedSec));
+                    rem.packetX = p.x;
+                    rem.packetZ = p.z;
+                    rem.packetRotY = p.rot_y;
+                    rem.packetAt = now;
                 } else {
-                    rem.x += (rem.targetX - rem.x) * remoteSmooth;
-                    rem.z += (rem.targetZ - rem.z) * remoteSmooth;
+                    rem.packetRotY = p.rot_y;
+                }
+
+                // Extrapolate smoothly up to 480ms ahead using velocity so avatars never pause between packets
+                const ageSec = p.seat_id ? 0 : Math.min(0.48, Math.max(0, (now - rem.packetAt) / 1000));
+                const predX = rem.packetX + rem.vx * ageSec;
+                const predZ = rem.packetZ + rem.vz * ageSec;
+
+                const dist = Math.hypot(predX - rem.x, predZ - rem.z);
+                if (dist > 26 || (p.seat_id && dist < 0.02)) {
+                    rem.x = predX;
+                    rem.z = predZ;
+                } else {
+                    rem.x += (predX - rem.x) * remoteChase;
+                    rem.z += (predZ - rem.z) * remoteChase;
                 }
                 rem.mesh.visible = true;
-                rem.rotY += shortestAngleDiff(rem.rotY, rem.targetRotY) * rotSmooth;
+                rem.rotY += shortestAngleDiff(rem.rotY, rem.packetRotY) * rotSmooth;
 
-                const remMoving = !p.seat_id && (now < rem.movingUntil || dist > 0.04);
-                if (remMoving) rem.walkPhase += dt * 14.5;
+                const velMag = Math.hypot(rem.vx, rem.vz);
+                const remMoving = !p.seat_id && ((velMag > 0.32 && (now - rem.packetAt) < 950) || dist > 0.07);
+                if (remMoving) {
+                    const strideRate = Math.min(22, Math.max(12, velMag * 1.3));
+                    rem.walkPhase += dt * strideRate;
+                }
 
                 const remBuilding = campus.buildings.find((b) => b.slug === p.room_slug);
                 const remBaseY = p.room_slug === 'panggung' ? 0.98 : (remBuilding?.floorY || 0);
@@ -1561,11 +1666,10 @@ export default function SpaceIndex({
     }
 
     const sameRoomParticipants = participantsState.filter((p) => p.room_slug === uiState.room);
-    const activeSpeakers = sameRoomParticipants.filter((p) => p.user_id !== meUser.id && p.mic_on);
     const canSpeakNow = isGuruOrAdmin || !uiState.isTeacherRoom || uiState.micAllowed;
     const isPublishing = canSpeakNow && uiState.micOn;
     const pubCount = isPublishing ? 1 : 0;
-    const subCount = activeSpeakers.length;
+    const subCount = subCountState;
     const estKbps = pubCount * 32 + subCount * 32;
     const currentRoomHasDoor = Boolean(roomsState?.[uiState.room]);
 
