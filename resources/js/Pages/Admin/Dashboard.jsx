@@ -125,8 +125,8 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
 
     function roleBadgeVariant(role) {
         if (role === 'admin') return 'default';
-        if (role === 'guru') return 'pink';
-        return 'blue';
+        if (role === 'guru') return 'secondary';
+        return 'outline';
     }
 
     function layoutLabel(layoutType) {
@@ -219,9 +219,7 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
                                                     active
                                                         ? 'bg-white/20 text-white'
-                                                        : item.id === 'users'
-                                                          ? 'bg-pink-100 text-pink-800'
-                                                          : 'bg-zinc-100 text-zinc-600'
+                                                        : 'bg-zinc-100 text-zinc-600'
                                                 }`}
                                             >
                                                 {item.badge}
@@ -237,7 +235,7 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                 {/* Main Content Area */}
                 <main className="min-w-0 flex-1 space-y-5">
                     {flash?.success && (
-                        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+                        <div className="rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-sm text-zinc-800">
                             {flash.success}
                         </div>
                     )}
@@ -290,13 +288,13 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                             </div>
 
                             {stats.pending_activations > 0 && (
-                                <Card className="border-amber-200 bg-amber-50/70">
+                                <Card className="border-zinc-300 bg-zinc-100/70">
                                     <CardHeader className="flex flex-row items-center justify-between space-y-0">
                                         <div>
-                                            <CardTitle className="text-sm text-amber-900">
-                                                📩 Ada {stats.pending_activations} Pengajuan Pengaktifan Akun
+                                            <CardTitle className="text-sm text-zinc-900">
+                                                Ada {stats.pending_activations} Pengajuan Pengaktifan Akun
                                             </CardTitle>
-                                            <CardDescription className="text-amber-800">
+                                            <CardDescription className="text-zinc-600">
                                                 Siswa menunggu akunnya diaktifkan agar bisa masuk ke Virtual Space.
                                             </CardDescription>
                                         </div>
@@ -375,11 +373,11 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                                 <TableCell>{room.active_count} orang</TableCell>
                                                 <TableCell>
                                                     {hasPhysicalDoor(room.slug) ? (
-                                                        <Badge variant={room.door_locked ? 'destructive' : 'success'}>
+                                                        <Badge variant={room.door_locked ? 'outline' : 'secondary'}>
                                                             {room.door_locked ? 'Tertutup' : 'Terbuka'}
                                                         </Badge>
                                                     ) : (
-                                                        <Badge variant="blue">Area Terbuka</Badge>
+                                                        <Badge variant="outline">Area Terbuka</Badge>
                                                     )}
                                                 </TableCell>
                                                 <TableCell className="text-right">
@@ -415,8 +413,8 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                         <Users className="h-4 w-4" />
                                         Manajemen Pengguna ({filteredUsers.length}/{users.length})
                                         {stats.pending_activations > 0 && (
-                                            <Badge variant="pink">
-                                                📩 {stats.pending_activations} Pengajuan Aktif
+                                            <Badge variant="secondary">
+                                                {stats.pending_activations} Pengajuan Aktif
                                             </Badge>
                                         )}
                                     </CardTitle>
@@ -526,7 +524,7 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                         <option value="all">Semua Status</option>
                                         <option value="active">Aktif</option>
                                         <option value="inactive">Nonaktif</option>
-                                        <option value="requested">📩 Pengajuan Aktif</option>
+                                        <option value="requested">Pengajuan Aktif</option>
                                     </select>
                                 </div>
                             </CardContent>
@@ -555,20 +553,20 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                                 <TableRow key={user.id}>
                                                     <TableCell className="font-medium">{user.name}</TableCell>
                                                     <TableCell className="font-mono text-xs text-zinc-600">@{user.username}</TableCell>
-                                                    <TableCell className="text-xs">
-                                                        {user.gender === 'P' ? '👩 Perempuan' : '🧑 Laki-laki'}
+                                                    <TableCell className="text-xs text-zinc-600">
+                                                        {user.gender === 'P' ? 'Perempuan' : 'Laki-laki'}
                                                     </TableCell>
                                                     <TableCell>
                                                         <Badge variant={roleBadgeVariant(user.role)}>{user.role}</Badge>
                                                     </TableCell>
                                                     <TableCell>
                                                         <div className="flex flex-col items-start gap-1">
-                                                            <Badge variant={user.is_active ? 'success' : 'destructive'}>
+                                                            <Badge variant={user.is_active ? 'secondary' : 'outline'}>
                                                                 {user.is_active ? 'Aktif' : 'Nonaktif'}
                                                             </Badge>
                                                             {!user.is_active && user.activation_requested_at && (
-                                                                <span className="text-[11px] font-medium text-amber-700">
-                                                                    📩 Ajukan aktif ({user.activation_requested_at})
+                                                                <span className="text-[11px] font-medium text-zinc-600">
+                                                                    Ajukan aktif ({user.activation_requested_at})
                                                                     {user.activation_note ? ` • ${user.activation_note}` : ''}
                                                                 </span>
                                                             )}
@@ -657,7 +655,7 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                             <Card>
                                 <CardHeader>
                                     <CardTitle className="flex items-center gap-2">
-                                        <Trophy className="h-4 w-4 text-amber-500" />
+                                        <Trophy className="h-4 w-4 text-zinc-700" />
                                         Tambah Piala Prestasi (Ruang PASSUS)
                                     </CardTitle>
                                     <CardDescription>
@@ -732,7 +730,7 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                                         <div className="font-medium">{t.title}</div>
                                                         {t.description && <div className="text-xs text-zinc-500">{t.description}</div>}
                                                     </TableCell>
-                                                    <TableCell><Badge variant="pink">{t.rank}</Badge></TableCell>
+                                                    <TableCell><Badge variant="secondary">{t.rank}</Badge></TableCell>
                                                     <TableCell className="text-xs text-zinc-600">{t.level}</TableCell>
                                                     <TableCell className="text-right">
                                                         <Button variant="ghost" size="icon" onClick={() => router.delete(`/admin/trophies/${t.id}`)}>
@@ -920,7 +918,7 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                     <Card key={b.id}>
                                         <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
                                             <div>
-                                                <CardTitle className="text-sm">🏅 {b.title}</CardTitle>
+                                                <CardTitle className="text-sm">{b.title}</CardTitle>
                                                 <CardDescription className="text-xs">
                                                     {b.location_name} (X:{b.x}, Z:{b.z})
                                                 </CardDescription>
