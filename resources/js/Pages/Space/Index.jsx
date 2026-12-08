@@ -342,6 +342,12 @@ export default function SpaceIndex({
             localActor.seatId = null;
         }
 
+        function isSeatLockedByLearning() {
+            if (!isSiswa || !localActor.seatId) return false;
+            const slug = campus.getRoomSlugAt(localActor.x, localActor.z, localActor.y);
+            return Boolean(roomsRef.current?.[slug]?.learning_mode_active);
+        }
+
         function sitAtSeat(seat) {
             const occupiedByOther = participantsRef.current.some((p) => p.user_id !== meUser.id && p.seat_id === seat.id);
             if (occupiedByOther) return;
@@ -359,6 +365,11 @@ export default function SpaceIndex({
 
         function toggleSitNearest() {
             if (localActor.seatId) {
+                if (isSeatLockedByLearning()) {
+                    setNotice('🔒 Learning Mode aktif — tetap duduk fokus belajar');
+                    setTimeout(() => setNotice(null), 2000);
+                    return;
+                }
                 standUpLocal();
                 localActor.z += 0.85;
                 pushUiSnapshot();
@@ -385,6 +396,11 @@ export default function SpaceIndex({
 
         apiRef.current = {
             teleport(slug) {
+                if (isSeatLockedByLearning()) {
+                    setNotice('🔒 Learning Mode aktif — tetap duduk fokus belajar');
+                    setTimeout(() => setNotice(null), 2000);
+                    return;
+                }
                 const b = campus.buildings.find((item) => item.slug === slug);
                 if (!b) return;
                 if (isSiswa && roomsRef.current?.[slug]?.door_locked) {
@@ -588,6 +604,10 @@ export default function SpaceIndex({
                 }
             }
 
+            if (isSeatLockedByLearning()) {
+                return;
+            }
+
             const chairHits = raycaster.intersectObject(campus.chairInst);
             if (chairHits.length > 0 && chairHits[0].instanceId !== undefined) {
                 const seat = campus.seats[chairHits[0].instanceId];
@@ -779,10 +799,17 @@ export default function SpaceIndex({
             const baseSpeed = (inFps ? 7.5 : 11.5) * dt;
 
             if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
-                standUpLocal();
-                localActor.pendingSeatId = null;
-                localActor.targetX = null;
-                localActor.targetZ = null;
+                if (!isSeatLockedByLearning()) {
+                    standUpLocal();
+                    localActor.pendingSeatId = null;
+                    localActor.targetX = null;
+                    localActor.targetZ = null;
+                } else {
+                    dx = 0;
+                    dz = 0;
+                }
+            }
+            if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
                 const len = Math.hypot(dx, dz);
                 const ix = dx / len;
                 const iz = dz / len;
@@ -1600,7 +1627,9 @@ export default function SpaceIndex({
 
                         <div
                             ref={joystickZoneRef}
-                            className="absolute bottom-3 left-3 z-20 flex h-[84px] w-[84px] touch-none select-none items-center justify-center rounded-full border-2 border-white/80 bg-zinc-950/20 backdrop-blur-xs"
+                            className={`absolute left-3 z-20 flex h-[84px] w-[84px] touch-none select-none items-center justify-center rounded-full border-2 border-white/80 bg-zinc-950/20 backdrop-blur-xs ${
+                                isSiswa ? 'bottom-20' : 'bottom-3'
+                            }`}
                         >
                             <div
                                 ref={joystickKnobRef}
@@ -1695,7 +1724,7 @@ export default function SpaceIndex({
 
                     {/* Controls Dock */}
                     {isSiswa ? (
-                        <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1.5 rounded-2xl border border-zinc-200/90 bg-white/92 p-1.5 shadow-lg backdrop-blur">
+                        <div className="absolute right-3 bottom-3 z-20 flex max-w-[calc(100%-24px)] items-center gap-1.5 overflow-x-auto rounded-2xl border border-zinc-200/90 bg-white/92 p-1.5 shadow-lg backdrop-blur">
                             <button
                                 type="button"
                                 disabled={!canSpeakNow}
@@ -1832,13 +1861,14 @@ export default function SpaceIndex({
                             )}
                             <button
                                 type="button"
+                                disabled={isSeatedLearningFocus}
                                 onClick={() => apiRef.current.toggleSit?.()}
-                                title="Duduk / Berdiri"
-                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
+                                title={isSeatedLearningFocus ? 'Terkunci selama Learning Mode' : 'Duduk / Berdiri'}
+                                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer disabled:opacity-45 ${
                                     uiState.seatId ? 'border-blue-300 bg-blue-50 text-blue-900' : 'border-zinc-200 bg-white text-zinc-900'
                                 }`}
                             >
-                                🪑
+                                {isSeatedLearningFocus ? '🔒' : '🪑'}
                             </button>
                         </div>
                     ) : (
@@ -2513,13 +2543,9 @@ export default function SpaceIndex({
                                 </h2>
                             </div>
                             <div className="flex items-center gap-1.5">
-                                <button
-                                    type="button"
-                                    onClick={() => apiRef.current.toggleSit?.()}
-                                    className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 cursor-pointer hover:bg-zinc-700"
-                                >
-                                    🪑 Berdiri
-                                </button>
+                                <span className="rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-200">
+                                    🔒 Fokus Belajar
+                                </span>
                                 <button
                                     type="button"
                                     onClick={() => setBoardMinimized(true)}
