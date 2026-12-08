@@ -233,6 +233,7 @@ export default function SpaceIndex({
             role: meUser.role,
             color: meUser.avatar_color || '#FF85BB',
             x: isGuruOrAdmin ? 5 : -34 + spawnOffsetX,
+            y: isGuruOrAdmin ? 0.98 : 0,
             z: isGuruOrAdmin ? 3 : 7,
             rotY: isGuruOrAdmin ? -Math.PI / 2 : Math.PI,
             fpsYaw: isGuruOrAdmin ? -Math.PI / 2 : Math.PI,
@@ -269,7 +270,7 @@ export default function SpaceIndex({
         const remoteActors = new Map();
 
         function canLocalSpeak() {
-            const b = campus.getBuildingAt(localActor.x, localActor.z);
+            const b = campus.getBuildingAt(localActor.x, localActor.z, localActor.y);
             if (isGuruOrAdmin) return true;
             if (!campus.isTeacherControlledRoom(b)) return true;
             return Boolean(localActor.micAllowed);
@@ -280,7 +281,7 @@ export default function SpaceIndex({
         }
 
         function pushUiSnapshot() {
-            const b = campus.getBuildingAt(localActor.x, localActor.z);
+            const b = campus.getBuildingAt(localActor.x, localActor.z, localActor.y);
             const rm = b?.slug || 'yard';
             const roomName = b?.name || 'Halaman / Koridor';
             const isTeacherRoom = campus.isTeacherControlledRoom(b);
@@ -330,6 +331,7 @@ export default function SpaceIndex({
             if (occupiedByOther) return;
             localActor.seatId = seat.id;
             localActor.x = seat.x;
+            localActor.y = seat.y || 0;
             localActor.z = seat.z;
             localActor.rotY = seat.rotY;
             localActor.fpsYaw = seat.rotY;
@@ -350,7 +352,7 @@ export default function SpaceIndex({
             let nearest = null;
             let best = Infinity;
             campus.seats.forEach((s) => {
-                if (!occupied.has(s.id)) {
+                if (!occupied.has(s.id) && Math.abs((s.y || 0) - localActor.y) < 1.5) {
                     const d = Math.hypot(localActor.x - s.x, localActor.z - s.z);
                     if (d < 8 && d < best) {
                         best = d;
@@ -379,13 +381,14 @@ export default function SpaceIndex({
                 localActor.targetX = null;
                 localActor.targetZ = null;
                 localActor.x = b.spawnX;
+                localActor.y = b.floorY || 0;
                 localActor.z = b.spawnZ;
                 pushUiSnapshot();
             },
             toggleMic() {
                 if (!canLocalSpeak()) return;
                 localActor.micOn = !localActor.micOn;
-                const b = campus.getBuildingAt(localActor.x, localActor.z);
+                const b = campus.getBuildingAt(localActor.x, localActor.z, localActor.y);
                 if (isSiswa && !campus.isTeacherControlledRoom(b)) {
                     localActor.userMutedOpen = !localActor.micOn;
                 }
@@ -636,7 +639,7 @@ export default function SpaceIndex({
         let syncTimer = null;
         async function runSync() {
             if (syncDisposed || isSupersededTab) return;
-            const rm = campus.getRoomSlugAt(localActor.x, localActor.z);
+            const rm = campus.getRoomSlugAt(localActor.x, localActor.z, localActor.y);
             const spk = canLocalSpeak();
             const isPub = Boolean(sfuClientRef.current?.isPublished());
             const outgoingChat = localActor.pendingChat;
@@ -738,7 +741,7 @@ export default function SpaceIndex({
 
             campus.updateDoors(roomsRef.current);
 
-            const curBuilding = campus.getBuildingAt(localActor.x, localActor.z);
+            const curBuilding = campus.getBuildingAt(localActor.x, localActor.z, localActor.y);
             const inFps = checkFps(curBuilding);
 
             let dx = joyDx;
@@ -776,8 +779,9 @@ export default function SpaceIndex({
 
                 const nx = localActor.x + moveX * baseSpeed;
                 const nz = localActor.z + moveZ * baseSpeed;
-                if (!campus.collides(nx, localActor.z, roomsRef.current)) localActor.x = nx;
-                if (!campus.collides(localActor.x, nz, roomsRef.current)) localActor.z = nz;
+                if (!campus.collides(nx, localActor.z, roomsRef.current, localActor.y)) localActor.x = nx;
+                if (!campus.collides(localActor.x, nz, roomsRef.current, localActor.y)) localActor.z = nz;
+                localActor.y = campus.getFloorHeightAt(localActor.x, localActor.z, localActor.y);
                 localActor.walkPhase += dt * 15;
                 moving = true;
                 pushUiSnapshot();
@@ -799,9 +803,10 @@ export default function SpaceIndex({
                     const vz = (localActor.targetZ - localActor.z) / dist;
                     const nx = localActor.x + vx * baseSpeed;
                     const nz = localActor.z + vz * baseSpeed;
-                    if (!campus.collides(nx, nz, roomsRef.current)) {
+                    if (!campus.collides(nx, nz, roomsRef.current, localActor.y)) {
                         localActor.x = nx;
                         localActor.z = nz;
+                        localActor.y = campus.getFloorHeightAt(localActor.x, localActor.z, localActor.y);
                     } else {
                         localActor.targetX = null;
                         localActor.targetZ = null;
@@ -814,13 +819,13 @@ export default function SpaceIndex({
                 }
             }
 
-            const onStage = curBuilding?.slug === 'panggung';
+            const baseY = localActor.y;
             const localSpk = canLocalSpeak() && localActor.micOn;
             const w = container.clientWidth;
             const h = container.clientHeight;
 
             if (inFps) {
-                const eyeY = localActor.seatId ? 0.98 : (onStage ? 2.25 : 1.32);
+                const eyeY = baseY + (localActor.seatId ? 0.98 : 1.32);
                 desiredCamPos.set(localActor.x, eyeY, localActor.z);
                 camera.position.lerp(desiredCamPos, 0.24);
 
@@ -838,14 +843,14 @@ export default function SpaceIndex({
                 const isPortrait = container.clientWidth < 640;
                 desiredCamPos.set(
                     localActor.x,
-                    isPortrait ? 22 : 18,
+                    baseY + (isPortrait ? 22 : 18),
                     localActor.z + (isPortrait ? 18 : 15)
                 );
                 camera.position.lerp(desiredCamPos, camSmooth);
-                camera.lookAt(localActor.x, 0.75, localActor.z - 0.5);
+                camera.lookAt(localActor.x, baseY + 0.75, localActor.z - 0.5);
 
                 localActor.mesh.visible = true;
-                localActor.mesh.position.set(localActor.x, localActor.seatId ? 0.14 : (onStage ? 0.98 : 0), localActor.z);
+                localActor.mesh.position.set(localActor.x, baseY + (localActor.seatId ? 0.14 : 0), localActor.z);
                 localActor.mesh.rotation.y = localActor.rotY;
                 updateSchoolAvatarPose(localActor.mesh, {
                     moving,
@@ -857,7 +862,7 @@ export default function SpaceIndex({
                     nowMs,
                 });
 
-                proj.set(localActor.x, localActor.seatId ? 1.55 : (onStage ? 2.6 : 1.6), localActor.z).project(camera);
+                proj.set(localActor.x, baseY + (localActor.seatId ? 1.55 : 1.6), localActor.z).project(camera);
                 localActor.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
                 localActor.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 localActor.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
@@ -878,7 +883,7 @@ export default function SpaceIndex({
                     b.labelEl.style.display = 'none';
                     return;
                 }
-                proj.set(b.x, 0.4, b.z).project(camera);
+                proj.set(b.x, (b.floorY || 0) + 0.4, b.z + ((b.floorY || 0) > 0 ? 1.6 : 0)).project(camera);
                 b.labelEl.style.display = proj.z < 1 ? 'block' : 'none';
                 b.labelEl.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 b.labelEl.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
@@ -937,8 +942,9 @@ export default function SpaceIndex({
                 const remMoving = !p.seat_id && (now < rem.movingUntil || dist > 0.04);
                 if (remMoving) rem.walkPhase += dt * 14.5;
 
-                const remOnStage = p.room_slug === 'panggung';
-                rem.mesh.position.set(rem.x, p.seat_id ? 0.14 : (remOnStage ? 0.98 : 0), rem.z);
+                const remBuilding = campus.buildings.find((b) => b.slug === p.room_slug);
+                const remBaseY = p.room_slug === 'panggung' ? 0.98 : (remBuilding?.floorY || 0);
+                rem.mesh.position.set(rem.x, remBaseY + (p.seat_id ? 0.14 : 0), rem.z);
                 rem.mesh.rotation.y = rem.rotY;
                 updateSchoolAvatarAppearance(rem.mesh, {
                     accessory: p.accessory || 'none',
@@ -953,7 +959,7 @@ export default function SpaceIndex({
                     nowMs,
                 });
 
-                proj.set(rem.x, p.seat_id ? 1.55 : (remOnStage ? 2.6 : 1.6), rem.z).project(camera);
+                proj.set(rem.x, remBaseY + (p.seat_id ? 1.55 : 1.6), rem.z).project(camera);
                 rem.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
                 rem.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 rem.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;

@@ -155,6 +155,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     addFence(-4, 70, 92, 0.4);
 
     const wallColliders = [];
+    const upperWallColliders = [];
     const buildings = [];
     const seats = [];
     const doors = {};
@@ -193,60 +194,76 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         scene.add(g);
     }
 
-    function addRoom({ slug, name, x, z, w, d, door = 'south', type = 'facility', floorColor = '#F8FAFC', rotY = 0, stories = 1 }) {
+    function addUpperWallBox(x, z, w, d, yBase = 2.65, h = 2.45, mat = wallMat) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        mesh.position.set(x, yBase + h / 2, z);
+        scene.add(mesh);
+
+        upperWallColliders.push({
+            minX: x - w / 2,
+            maxX: x + w / 2,
+            minZ: z - d / 2,
+            maxZ: z + d / 2,
+        });
+    }
+
+    function addRoom({ slug, name, x, z, w, d, door = 'south', type = 'facility', floorColor = '#F8FAFC', rotY = 0, floorY = 0 }) {
         const floor = new THREE.Mesh(
             new THREE.PlaneGeometry(w, d),
             new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.85 })
         );
         floor.rotation.x = -Math.PI / 2;
         floor.rotation.z = rotY;
-        floor.position.set(x, 0.01, z);
+        floor.position.set(x, floorY + 0.015, z);
         scene.add(floor);
 
         const t = 0.35;
         const doorGap = 2.6;
+        const placeWall = floorY > 0
+            ? (wx, wz, ww, wd) => addUpperWallBox(wx, wz, ww, wd, floorY, 2.45)
+            : addWallBox;
 
         if (rotY === 0) {
             if (door === 'north') {
                 const seg = (w - doorGap) / 2;
-                addWallBox(x - w / 2 + seg / 2, z - d / 2, seg, t);
-                addWallBox(x + w / 2 - seg / 2, z - d / 2, seg, t);
+                placeWall(x - w / 2 + seg / 2, z - d / 2, seg, t);
+                placeWall(x + w / 2 - seg / 2, z - d / 2, seg, t);
             } else {
-                addWallBox(x, z - d / 2, w, t);
+                placeWall(x, z - d / 2, w, t);
             }
             if (door === 'south') {
                 const seg = (w - doorGap) / 2;
-                addWallBox(x - w / 2 + seg / 2, z + d / 2, seg, t);
-                addWallBox(x + w / 2 - seg / 2, z + d / 2, seg, t);
+                placeWall(x - w / 2 + seg / 2, z + d / 2, seg, t);
+                placeWall(x + w / 2 - seg / 2, z + d / 2, seg, t);
             } else {
-                addWallBox(x, z + d / 2, w, t);
+                placeWall(x, z + d / 2, w, t);
             }
             if (door === 'west') {
                 const seg = (d - doorGap) / 2;
-                addWallBox(x - w / 2, z - d / 2 + seg / 2, t, seg);
-                addWallBox(x - w / 2, z + d / 2 - seg / 2, t, seg);
+                placeWall(x - w / 2, z - d / 2 + seg / 2, t, seg);
+                placeWall(x - w / 2, z + d / 2 - seg / 2, t, seg);
             } else {
-                addWallBox(x - w / 2, z, t, d);
+                placeWall(x - w / 2, z, t, d);
             }
             if (door === 'east') {
                 const seg = (d - doorGap) / 2;
-                addWallBox(x + w / 2, z - d / 2 + seg / 2, t, seg);
-                addWallBox(x + w / 2, z + d / 2 - seg / 2, t, seg);
+                placeWall(x + w / 2, z - d / 2 + seg / 2, t, seg);
+                placeWall(x + w / 2, z + d / 2 - seg / 2, t, seg);
             } else {
-                addWallBox(x + w / 2, z, t, d);
+                placeWall(x + w / 2, z, t, d);
             }
 
             const signMat = new THREE.MeshStandardMaterial({ map: makeSignTexture(name) });
             if (door === 'south' || door === 'north') {
                 const dz = door === 'south' ? z + d / 2 : z - d / 2;
                 const win1 = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.2, w * 0.22), 0.9, 0.42), windowMat);
-                win1.position.set(x - w * 0.3, 1.45, dz);
+                win1.position.set(x - w * 0.3, floorY + 1.45, dz);
                 const win2 = win1.clone();
                 win2.position.x = x + w * 0.3;
                 const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorGap, 0.3, 0.44), doorFrameMat);
-                lintel.position.set(x, 2.35, dz);
+                lintel.position.set(x, floorY + 2.35, dz);
                 const sign = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.6, w * 0.6), 0.55, 0.48), signMat);
-                sign.position.set(x, 2.75, dz);
+                sign.position.set(x, floorY + 2.75, dz);
                 scene.add(win1, win2, lintel, sign);
 
                 // Interactive lockable 3D door panel
@@ -254,76 +271,54 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
                     new THREE.BoxGeometry(doorGap, 2.2, 0.22),
                     new THREE.MeshStandardMaterial({ color: '#B42318', roughness: 0.5 })
                 );
-                doorPanel.position.set(x, 1.1, dz);
+                doorPanel.position.set(x, floorY + 1.1, dz);
                 doorPanel.visible = false;
                 scene.add(doorPanel);
-                doors[slug] = { mesh: doorPanel, minX: x - doorGap / 2, maxX: x + doorGap / 2, minZ: dz - 0.3, maxZ: dz + 0.3 };
+                doors[slug] = { mesh: doorPanel, minX: x - doorGap / 2, maxX: x + doorGap / 2, minZ: dz - 0.3, maxZ: dz + 0.3, floorY };
             } else {
                 const dx = door === 'east' ? x + w / 2 : x - w / 2;
                 const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.9, Math.min(2.0, d * 0.22)), windowMat);
-                win1.position.set(dx, 1.45, z - d * 0.28);
+                win1.position.set(dx, floorY + 1.45, z - d * 0.28);
                 const win2 = win1.clone();
                 win2.position.z = z + d * 0.28;
                 const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.3, doorGap), doorFrameMat);
-                lintel.position.set(dx, 2.35, z);
+                lintel.position.set(dx, floorY + 2.35, z);
                 const sign = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.55, Math.min(2.6, d * 0.6)), signMat);
-                sign.position.set(dx, 2.75, z);
+                sign.position.set(dx, floorY + 2.75, z);
                 scene.add(win1, win2, lintel, sign);
 
                 const doorPanel = new THREE.Mesh(
                     new THREE.BoxGeometry(0.22, 2.2, doorGap),
                     new THREE.MeshStandardMaterial({ color: '#B42318', roughness: 0.5 })
                 );
-                doorPanel.position.set(dx, 1.1, z);
+                doorPanel.position.set(dx, floorY + 1.1, z);
                 doorPanel.visible = false;
                 scene.add(doorPanel);
-                doors[slug] = { mesh: doorPanel, minX: dx - 0.3, maxX: dx + 0.3, minZ: z - doorGap / 2, maxZ: z + doorGap / 2 };
+                doors[slug] = { mesh: doorPanel, minX: dx - 0.3, maxX: dx + 0.3, minZ: z - doorGap / 2, maxZ: z + doorGap / 2, floorY };
             }
 
-            if (stories === 2) {
-                const yBase = 2.65;
-                const h2 = 2.45;
+            if (floorY > 0) {
                 const slab = new THREE.Mesh(
-                    new THREE.BoxGeometry(w + 0.3, 0.2, d + (door === 'south' ? 1.8 : 0.3)),
+                    new THREE.BoxGeometry(w + 2.2, 0.2, d + 2.0),
                     new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.75 })
                 );
-                slab.position.set(x, yBase, z + (door === 'south' ? 0.85 : 0));
-
-                const backW = new THREE.Mesh(new THREE.BoxGeometry(w, h2, t), wallMat);
-                backW.position.set(x, yBase + h2 / 2, z - d / 2);
-                const frontW = new THREE.Mesh(new THREE.BoxGeometry(w, h2, t), wallMat);
-                frontW.position.set(x, yBase + h2 / 2, z + d / 2);
-                const leftW = new THREE.Mesh(new THREE.BoxGeometry(t, h2, d), wallMat);
-                leftW.position.set(x - w / 2, yBase + h2 / 2, z);
-                const rightW = new THREE.Mesh(new THREE.BoxGeometry(t, h2, d), wallMat);
-                rightW.position.set(x + w / 2, yBase + h2 / 2, z);
-
+                slab.position.set(x - 1.0, floorY - 0.1, z + 0.9);
                 const topRoof = new THREE.Mesh(
-                    new THREE.BoxGeometry(w + 0.6, 0.26, d + (door === 'south' ? 2.0 : 0.6)),
+                    new THREE.BoxGeometry(w + 2.4, 0.26, d + 2.2),
                     new THREE.MeshStandardMaterial({ color: '#B91C1C', roughness: 0.7 })
                 );
-                topRoof.position.set(x, yBase + h2 + 0.13, z + (door === 'south' ? 0.85 : 0));
-
-                const win2L = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.2, w * 0.24), 0.95, 0.42), windowMat);
-                win2L.position.set(x - w * 0.26, yBase + 1.35, z + d / 2);
-                const win2R = win2L.clone();
-                win2R.position.x = x + w * 0.26;
-
-                scene.add(slab, backW, frontW, leftW, rightW, topRoof, win2L, win2R);
-
-                if (door === 'south') {
-                    const rail = new THREE.Mesh(
-                        new THREE.BoxGeometry(w, 0.12, 0.12),
-                        new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.4 })
-                    );
-                    rail.position.set(x, yBase + 0.95, z + d / 2 + 1.65);
-                    const railGlass = new THREE.Mesh(
-                        new THREE.BoxGeometry(w, 0.85, 0.08),
-                        new THREE.MeshStandardMaterial({ color: '#94A3B8', transparent: true, opacity: 0.45 })
-                    );
-                    railGlass.position.set(x, yBase + 0.5, z + d / 2 + 1.65);
-                    scene.add(rail, railGlass);
-                }
+                topRoof.position.set(x - 1.0, floorY + 2.58, z + 0.9);
+                const railFront = new THREE.Mesh(
+                    new THREE.BoxGeometry(w, 0.12, 0.12),
+                    new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.4 })
+                );
+                railFront.position.set(x, floorY + 0.95, z + d / 2 + 1.82);
+                const railGlass = new THREE.Mesh(
+                    new THREE.BoxGeometry(w, 0.85, 0.08),
+                    new THREE.MeshStandardMaterial({ color: '#94A3B8', transparent: true, opacity: 0.45 })
+                );
+                railGlass.position.set(x, floorY + 0.5, z + d / 2 + 1.82);
+                scene.add(slab, topRoof, railFront, railGlass);
             }
         } else {
             const g = new THREE.Group();
@@ -355,7 +350,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
                 new THREE.BoxGeometry(Math.min(4.5, w * 0.5), 1.1, 0.12),
                 new THREE.MeshStandardMaterial({ color: '#021A54' })
             );
-            board.position.set(x, 1.3, z - d / 2 + 0.3);
+            board.position.set(x, floorY + 1.3, z - d / 2 + 0.3);
             board.userData = { roomSlug: slug, roomName: name };
             scene.add(board);
             whiteboardMeshes.push(board);
@@ -364,9 +359,9 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
                 for (let c = 0; c < cols; c++) {
                     const sx = x - usableW / 2 + stepX * (c + 0.5);
                     const sz = z - d / 2 + 2.2 + stepZ * (r + 0.5);
-                    classroomDesksToInstance.push({ x: sx, z: sz - 0.38 });
-                    classroomChairsToInstance.push({ x: sx, z: sz });
-                    seats.push({ id: nextSeatId++, room: slug, x: sx, z: sz, rotY: Math.PI });
+                    classroomDesksToInstance.push({ x: sx, y: floorY, z: sz - 0.38 });
+                    classroomChairsToInstance.push({ x: sx, y: floorY, z: sz });
+                    seats.push({ id: nextSeatId++, room: slug, x: sx, y: floorY, z: sz, rotY: Math.PI });
                 }
             }
         }
@@ -376,7 +371,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         labelEl.textContent = name;
         labelsLayer.appendChild(labelEl);
 
-        buildings.push({ slug, name, x, z, w, d, type, floorColor, spawnX, spawnZ, labelEl, rotY });
+        buildings.push({ slug, name, x, z, w, d, type, floorColor, spawnX, spawnZ, labelEl, rotY, floorY });
     }
 
     // KOMPLEKS ATAS
@@ -384,15 +379,14 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     addRoom({ slug: 'ruang-dinas', name: 'Ruang Dinas', x: 38, z: -58, w: 6, d: 6, door: 'west', type: 'facility', floorColor: '#FEF3C7' });
     addRoom({ slug: 'wc-atas-2', name: 'WC 2.5x5m', x: 48, z: -59, w: 6, d: 3.5, door: 'south', type: 'wc', floorColor: '#E2E8F0' });
 
-    addRoom({ slug: 'kelas-9h-l2', name: 'Kelas 9-H (Lt. 2)', x: -48, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', stories: 2 });
-    addRoom({ slug: 'kelas-9g-l1', name: 'Kelas 9-G (Lt. 1 & 2)', x: -39, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', stories: 2 });
-    addRoom({ slug: 'kelas-9h', name: 'Kelas 9-H (2 Tingkat)', x: -24, z: -50, w: 10, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', stories: 2 });
+    addRoom({ slug: 'kelas-9g-l1', name: 'Kelas 9-G (Lt. 1)', x: -39, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', floorY: 0 });
+    addRoom({ slug: 'kelas-9h-l2', name: 'Kelas 9-H (Lt. 2)', x: -39, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', floorY: 2.65 });
 
-    // Tangga luar menuju Lantai 2 blok 9-G & 9-H
+    // Tangga walkable menuju Lantai 2 (Kelas 9-H) di sisi kiri Kelas 9-G
     const stairMat = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.8 });
-    for (let s = 0; s < 8; s++) {
-        const step = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.32, 0.55), stairMat);
-        step.position.set(-53.4, 0.16 + s * 0.32, -46.2 - s * 0.48);
+    for (let s = 0; s < 10; s++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.26, 0.44), stairMat);
+        step.position.set(-44.5, 0.13 + s * 0.265, -40.4 - s * 0.4);
         scene.add(step);
     }
     addRoom({ slug: 'kelas-9i', name: 'Kelas 9-I', x: -14, z: -50, w: 10, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF' });
@@ -730,7 +724,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     );
     const dummy = new THREE.Object3D();
     classroomDesksToInstance.forEach((d, idx) => {
-        dummy.position.set(d.x, 0.275, d.z);
+        dummy.position.set(d.x, (d.y || 0) + 0.275, d.z);
         dummy.updateMatrix();
         deskInst.setMatrixAt(idx, dummy.matrix);
     });
@@ -742,20 +736,39 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         classroomChairsToInstance.length
     );
     classroomChairsToInstance.forEach((c, idx) => {
-        dummy.position.set(c.x, 0.17, c.z);
+        dummy.position.set(c.x, (c.y || 0) + 0.17, c.z);
         dummy.updateMatrix();
         chairInst.setMatrixAt(idx, dummy.matrix);
     });
     scene.add(chairInst);
 
-    function getBuildingAt(x, z) {
-        return buildings.find(
-            (b) => x >= b.x - b.w / 2 && x <= b.x + b.w / 2 && z >= b.z - b.d / 2 && z <= b.z + b.d / 2
-        ) || null;
+    function getFloorHeightAt(x, z, curY = 0) {
+        if (x >= 2 && x <= 8 && z >= -1.5 && z <= 7.5) {
+            return 0.98;
+        }
+        if (x >= -45.6 && x <= -43.4 && z >= -44.4 && z <= -40.0) {
+            const t = Math.max(0, Math.min(1, (-40.2 - z) / 4.0));
+            return t * 2.65;
+        }
+        if (curY >= 1.8 && x >= -45.6 && x <= -34.3 && z >= -54.2 && z <= -44.0) {
+            return 2.65;
+        }
+        return 0;
     }
 
-    function getRoomSlugAt(x, z) {
-        return getBuildingAt(x, z)?.slug || 'yard';
+    function getBuildingAt(x, z, curY = 0) {
+        const matches = buildings.filter(
+            (b) => x >= b.x - b.w / 2 && x <= b.x + b.w / 2 && z >= b.z - b.d / 2 && z <= b.z + b.d / 2
+        );
+        if (matches.length === 0) return null;
+        if (curY >= 1.8) {
+            return matches.find((b) => (b.floorY || 0) >= 1.8) || matches[0];
+        }
+        return matches.find((b) => (b.floorY || 0) < 1.8) || matches[0];
+    }
+
+    function getRoomSlugAt(x, z, curY = 0) {
+        return getBuildingAt(x, z, curY)?.slug || 'yard';
     }
 
     function isTeacherControlledRoom(b) {
@@ -766,14 +779,33 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         return Boolean(b && (b.type === 'kelas' || b.type === 'media' || b.type === 'lab' || b.type === 'passus'));
     }
 
-    function collides(nx, nz, roomsObj = {}) {
+    function collides(nx, nz, roomsObj = {}, curY = 0) {
         const pad = 0.4;
         if (nx < -56 || nx > 56 || nz < -62 || nz > 70) return true;
+
+        if (curY >= 1.8) {
+            if (upperWallColliders.some((w) => nx + pad > w.minX && nx - pad < w.maxX && nz + pad > w.minZ && nz - pad < w.maxZ)) {
+                return true;
+            }
+            for (const [slug, d] of Object.entries(doors)) {
+                if ((d.floorY || 0) >= 1.8 && roomsObj?.[slug]?.door_locked) {
+                    if (nx + pad > d.minX && nx - pad < d.maxX && nz + pad > d.minZ && nz - pad < d.maxZ) {
+                        return true;
+                    }
+                }
+            }
+            const onStairExit = nx >= -45.6 && nx <= -43.4 && nz >= -44.6;
+            if (!onStairExit && (nx < -45.3 || nx > -34.6 || nz < -53.8 || nz > -44.3)) {
+                return true;
+            }
+            return false;
+        }
+
         if (wallColliders.some((w) => nx + pad > w.minX && nx - pad < w.maxX && nz + pad > w.minZ && nz - pad < w.maxZ)) {
             return true;
         }
         for (const [slug, d] of Object.entries(doors)) {
-            if (roomsObj?.[slug]?.door_locked) {
+            if ((d.floorY || 0) < 1.8 && roomsObj?.[slug]?.door_locked) {
                 if (nx + pad > d.minX && nx - pad < d.maxX && nz + pad > d.minZ && nz - pad < d.maxZ) {
                     return true;
                 }
@@ -952,6 +984,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         animateCampusProps,
         groundMeshes: [upperGround, lowerGround, gatePath],
         getBuildingAt,
+        getFloorHeightAt,
         getRoomSlugAt,
         isTeacherControlledRoom,
         isFpsRoom,
