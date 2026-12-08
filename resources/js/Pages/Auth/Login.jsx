@@ -1,4 +1,8 @@
 import { Head, useForm, usePage } from '@inertiajs/react';
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { buildCampusMap } from '../../lib/campusMap';
+import { createSchoolAvatar, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
@@ -6,6 +10,112 @@ import { Input } from '../../components/ui/input';
 export default function Login() {
     const { flash } = usePage().props;
     const inactiveUsername = flash?.inactive_username || '';
+    const bgRef = useRef(null);
+
+    useEffect(() => {
+        const container = bgRef.current;
+        if (!container) return undefined;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#CBE4F9');
+        scene.fog = new THREE.Fog('#CBE4F9', 42, 120);
+
+        const camera = new THREE.PerspectiveCamera(44, container.clientWidth / Math.max(1, container.clientHeight), 0.5, 220);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        container.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.92));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.72);
+        sun.position.set(32, 54, 34);
+        scene.add(sun);
+
+        const hiddenLabels = document.createElement('div');
+        buildCampusMap(scene, hiddenLabels);
+
+        const demoActors = [
+            {
+                mesh: createSchoolAvatar({ role: 'siswa', gender: 'P', accentColor: '#EC4899', accessory: 'hijab' }),
+                cx: -26,
+                cz: 7,
+                rx: 7,
+                rz: 3.5,
+                speed: 0.45,
+                phase: 0,
+            },
+            {
+                mesh: createSchoolAvatar({ role: 'siswa', gender: 'L', accentColor: '#3B82F6', accessory: 'topi' }),
+                cx: -14,
+                cz: -8,
+                rx: 8,
+                rz: 5,
+                speed: 0.38,
+                phase: 2.1,
+            },
+            {
+                mesh: createSchoolAvatar({ role: 'guru', gender: 'L', accentColor: '#021A54', accessory: 'peci' }),
+                cx: 5,
+                cz: 3,
+                rx: 1.5,
+                rz: 2.5,
+                speed: 0.3,
+                phase: 1.0,
+                baseY: 0.98,
+            },
+        ];
+        demoActors.forEach((a) => scene.add(a.mesh));
+
+        const onResize = () => {
+            if (!container.clientWidth || !container.clientHeight) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        };
+        window.addEventListener('resize', onResize);
+
+        let rafId = 0;
+        const animate = (now = performance.now()) => {
+            rafId = requestAnimationFrame(animate);
+            const t = now * 0.00018;
+
+            // Smooth cinematic orbit across Gapura, Lapangan SATRIA, and school buildings
+            const camX = -12 + Math.sin(t) * 24;
+            const camZ = 18 + Math.cos(t * 0.85) * 14;
+            camera.position.set(camX, 14 + Math.sin(t * 1.4) * 2.5, camZ);
+            camera.lookAt(-10 + Math.sin(t * 0.6) * 8, 1.5, -14);
+
+            demoActors.forEach((a, idx) => {
+                const ang = now * 0.0006 * a.speed + a.phase;
+                const x = a.cx + Math.cos(ang) * a.rx;
+                const z = a.cz + Math.sin(ang) * a.rz;
+                const vx = -Math.sin(ang) * a.rx;
+                const vz = Math.cos(ang) * a.rz;
+                a.mesh.position.set(x, a.baseY || 0, z);
+                a.mesh.rotation.y = Math.atan2(vx, vz);
+                updateSchoolAvatarPose(a.mesh, {
+                    moving: true,
+                    walkPhase: now * 0.012 + idx,
+                    sitting: false,
+                    handRaised: idx === 0 && Math.sin(now * 0.002) > 0.6,
+                    speaking: false,
+                    nowMs: now,
+                });
+            });
+
+            renderer.render(scene, camera);
+        };
+        animate();
+
+        return () => {
+            cancelAnimationFrame(rafId);
+            window.removeEventListener('resize', onResize);
+            renderer.dispose();
+            if (renderer.domElement.parentNode === container) {
+                container.removeChild(renderer.domElement);
+            }
+        };
+    }, []);
 
     const { data, setData, post, processing, errors } = useForm({
         username: '',
@@ -35,24 +145,28 @@ export default function Login() {
     }
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-zinc-50 p-4">
+        <div className="relative min-h-screen flex items-center justify-center overflow-hidden bg-[#CBE4F9] p-4">
             <Head title="Login" />
 
-            <div className="w-full max-w-md space-y-4">
-                <div className="text-center space-y-1">
+            {/* Live 3D Virtual School Background */}
+            <div ref={bgRef} className="pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
+            <div className="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-sky-100/35 via-white/15 to-zinc-950/25 backdrop-blur-[1.5px]" />
+
+            <div className="relative z-10 w-full max-w-md space-y-4">
+                <div className="rounded-2xl border border-white/70 bg-white/85 px-4 py-3 text-center shadow-lg backdrop-blur-md space-y-1">
                     <h1 className="text-2xl font-bold tracking-tight text-zinc-950">Virtual Satria</h1>
-                    <p className="text-sm text-zinc-500">
-                        Admin masuk ke Dashboard • Guru &amp; Siswa langsung masuk ke 3D Space
+                    <p className="text-xs font-medium text-zinc-600">
+                        SMP Negeri 1 Cipanas • Guru &amp; Siswa masuk langsung ke 3D Space
                     </p>
                 </div>
 
                 {flash?.success && (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/95 px-4 py-3 text-xs font-medium text-emerald-800 shadow-md backdrop-blur">
                         {flash.success}
                     </div>
                 )}
 
-                <Card>
+                <Card className="border-white/80 bg-white/92 shadow-2xl backdrop-blur-md">
                     <CardHeader>
                         <CardTitle>Masuk Akun</CardTitle>
                         <CardDescription>Gunakan username dan password terdaftar.</CardDescription>
