@@ -219,17 +219,28 @@ it('blocks inactive accounts at login and imports users from spreadsheet with pa
         ->assertRedirect(route('space.index'));
     $this->post('/logout');
 
-    // Inactive imported user is blocked with clear message
+    // Inactive imported user is blocked with clear message and inactive_username flash
     $this->post('/login', ['username' => 'bambang_7a', 'password' => 'bambang_7a'])
-        ->assertSessionHasErrors('username');
+        ->assertSessionHasErrors('username')
+        ->assertSessionHas('inactive_username', 'bambang_7a');
     $this->assertGuest();
 
-    // Admin activates user, then user can log in
+    // Inactive student submits activation request
+    $this->post('/activation-request', [
+        'username' => 'bambang_7a',
+        'note' => 'Kelas 7-A',
+    ])->assertSessionHas('success');
+
     $bambang = User::query()->where('username', 'bambang_7a')->firstOrFail();
+    expect($bambang->activation_requested_at)->not->toBeNull();
+    expect($bambang->activation_note)->toBe('Kelas 7-A');
+
+    // Admin activates user, clearing activation request, then user can log in
     $this->actingAs($admin)
         ->post("/admin/users/{$bambang->id}/toggle-active")
         ->assertRedirect();
     expect($bambang->fresh()->is_active)->toBeTrue();
+    expect($bambang->fresh()->activation_requested_at)->toBeNull();
 
     $this->post('/logout');
     $this->post('/login', ['username' => 'bambang_7a', 'password' => 'bambang_7a'])

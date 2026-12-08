@@ -74,6 +74,7 @@ export default function Dashboard({ stats, rooms, users }) {
             if (roleFilter !== 'all' && u.role !== roleFilter) return false;
             if (statusFilter === 'active' && !u.is_active) return false;
             if (statusFilter === 'inactive' && u.is_active) return false;
+            if (statusFilter === 'requested' && (u.is_active || !u.activation_requested_at)) return false;
             if (genderFilter !== 'all' && u.gender !== genderFilter) return false;
             if (q !== '') {
                 const matchName = u.name.toLowerCase().includes(q);
@@ -252,9 +253,14 @@ export default function Dashboard({ stats, rooms, users }) {
                 <Card>
                     <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                            <CardTitle className="flex items-center gap-2">
+                            <CardTitle className="flex flex-wrap items-center gap-2">
                                 <Users className="h-4 w-4" />
                                 Manajemen Pengguna ({filteredUsers.length}/{users.length})
+                                {stats.pending_activations > 0 && (
+                                    <Badge variant="pink">
+                                        📩 {stats.pending_activations} Pengajuan Aktif
+                                    </Badge>
+                                )}
                             </CardTitle>
                             <CardDescription>
                                 Kelola akun, jenis kelamin (menyesuaikan avatar 3D), status aktif, &amp; import Excel.
@@ -419,6 +425,7 @@ export default function Dashboard({ stats, rooms, users }) {
                                 <option value="all">Semua Status</option>
                                 <option value="active">Aktif</option>
                                 <option value="inactive">Nonaktif</option>
+                                <option value="requested">📩 Pengajuan Aktif</option>
                             </select>
                         </div>
                     </CardContent>
@@ -454,9 +461,17 @@ export default function Dashboard({ stats, rooms, users }) {
                                                 <Badge variant={roleBadgeVariant(user.role)}>{user.role}</Badge>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant={user.is_active ? 'success' : 'destructive'}>
-                                                    {user.is_active ? 'Aktif' : 'Nonaktif'}
-                                                </Badge>
+                                                <div className="flex flex-col items-start gap-1">
+                                                    <Badge variant={user.is_active ? 'success' : 'destructive'}>
+                                                        {user.is_active ? 'Aktif' : 'Nonaktif'}
+                                                    </Badge>
+                                                    {!user.is_active && user.activation_requested_at && (
+                                                        <span className="text-[11px] font-medium text-amber-700">
+                                                            📩 Ajukan aktif ({user.activation_requested_at})
+                                                            {user.activation_note ? ` • ${user.activation_note}` : ''}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 {user.id !== auth.user.id && (

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -37,18 +38,47 @@ class LoginController extends Controller
         }
 
         if (! $request->user()->is_active) {
+            $inactiveUsername = $request->user()->username;
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return back()->withErrors([
-                'username' => 'Belum tersedia untuk akun Anda.',
-            ])->onlyInput('username');
+            return back()
+                ->with('inactive_username', $inactiveUsername)
+                ->withErrors([
+                    'username' => 'Belum tersedia untuk akun Anda.',
+                ])
+                ->onlyInput('username');
         }
 
         $request->session()->regenerate();
 
         return redirect()->route($request->user()->role->homeRoute());
+    }
+
+    public function requestActivation(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'username' => ['required', 'string', 'max:60'],
+            'note' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $user = User::query()
+            ->where('username', strtolower(trim($validated['username'])))
+            ->first();
+
+        if (! $user || $user->is_active) {
+            return back()->withErrors([
+                'username' => 'Pengajuan pengaktifan tidak valid atau akun sudah aktif.',
+            ]);
+        }
+
+        $user->update([
+            'activation_requested_at' => now(),
+            'activation_note' => filled($validated['note'] ?? null) ? trim((string) $validated['note']) : null,
+        ]);
+
+        return back()->with('success', "Pengajuan pengaktifan untuk @{$user->username} berhasil dikirim ke Admin.");
     }
 
     public function destroy(Request $request): RedirectResponse

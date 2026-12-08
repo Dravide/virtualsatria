@@ -40,9 +40,10 @@ class DashboardController extends Controller
         });
 
         $users = User::query()
+            ->orderByDesc('activation_requested_at')
             ->orderBy('role')
             ->orderBy('name')
-            ->get(['id', 'name', 'username', 'gender', 'email', 'role', 'is_active', 'avatar_color', 'created_at'])
+            ->get(['id', 'name', 'username', 'gender', 'email', 'role', 'is_active', 'activation_requested_at', 'activation_note', 'avatar_color', 'created_at'])
             ->map(fn (User $u): array => [
                 'id' => $u->id,
                 'name' => $u->name,
@@ -51,6 +52,8 @@ class DashboardController extends Controller
                 'email' => $u->email,
                 'role' => $u->role->value,
                 'is_active' => $u->is_active,
+                'activation_requested_at' => $u->activation_requested_at?->diffForHumans(),
+                'activation_note' => $u->activation_note,
                 'avatar_color' => $u->avatar_color,
             ]);
 
@@ -60,6 +63,7 @@ class DashboardController extends Controller
                 'total_capacity' => (int) Room::query()->sum('capacity'),
                 'total_guru' => User::query()->where('role', UserRole::Guru)->count(),
                 'total_siswa' => User::query()->where('role', UserRole::Siswa)->count(),
+                'pending_activations' => User::query()->where('is_active', false)->whereNotNull('activation_requested_at')->count(),
             ],
             'rooms' => $rooms,
             'users' => $users,
@@ -131,7 +135,12 @@ class DashboardController extends Controller
             return back()->with('error', 'Tidak dapat menonaktifkan akun sendiri.');
         }
 
-        $user->update(['is_active' => ! $user->is_active]);
+        $nextActive = ! $user->is_active;
+        $user->update([
+            'is_active' => $nextActive,
+            'activation_requested_at' => $nextActive ? null : $user->activation_requested_at,
+            'activation_note' => $nextActive ? null : $user->activation_note,
+        ]);
         $statusLabel = $user->is_active ? 'diaktifkan' : 'dinonaktifkan';
 
         return back()->with('success', "Akun {$user->name} berhasil {$statusLabel}.");

@@ -18,6 +18,7 @@ Route::get('/', function (Request $request) {
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
     Route::post('/login', [LoginController::class, 'store'])->name('login.store');
+    Route::post('/activation-request', [LoginController::class, 'requestActivation'])->name('activation.request');
 });
 
 Route::post('/logout', [LoginController::class, 'destroy'])
