@@ -108,7 +108,69 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
     const plinthMat = new THREE.MeshStandardMaterial({ color: '#1E3A8A', roughness: 0.7 });
     const roofTrimMat = new THREE.MeshStandardMaterial({ color: '#B91C1C', roughness: 0.65 });
     const windowMat = new THREE.MeshStandardMaterial({ color: '#7DD3FC', roughness: 0.25, metalness: 0.15 });
+    const ceilingLampMat = new THREE.MeshStandardMaterial({ color: '#F8FAFC', emissive: '#FDE047', emissiveIntensity: 0 });
     const doorFrameMat = new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.7 });
+
+    const nightLights = [];
+    [
+        [-14, 3.2, -46],
+        [24, 3.2, -44],
+        [15, 3.2, -20],
+        [-4, 3.2, 46],
+    ].forEach(([lx, ly, lz]) => {
+        const pt = new THREE.PointLight('#FDE047', 1.6, 36);
+        pt.position.set(lx, ly, lz);
+        pt.visible = false;
+        scene.add(pt);
+        nightLights.push(pt);
+    });
+
+    // Bintang & Bulan 3D di langit malam (terlihat jelas saat mode FPS mendongak ke atas)
+    const starCount = 460;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+        const theta = ((i * 137.508) % 360) * (Math.PI / 180);
+        const phi = Math.acos(0.18 + ((i * 73) % 100) / 122);
+        const radius = 92 + (i % 7) * 6;
+        starPositions[i * 3] = Math.sin(phi) * Math.cos(theta) * radius;
+        starPositions[i * 3 + 1] = Math.cos(phi) * radius + 12;
+        starPositions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * radius;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starField = new THREE.Points(
+        starGeo,
+        new THREE.PointsMaterial({ color: '#FEF9C3', size: 0.95, sizeAttenuation: true, fog: false })
+    );
+    starField.visible = false;
+    scene.add(starField);
+
+    const moonMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(3.4, 16, 12),
+        new THREE.MeshBasicMaterial({ color: '#FEF08A', fog: false })
+    );
+    moonMesh.position.set(-48, 62, -62);
+    moonMesh.visible = false;
+    scene.add(moonMesh);
+
+    function setNightMode(isNight) {
+        if (isNight) {
+            windowMat.color.set('#FEF08A');
+            windowMat.emissive.set('#F59E0B');
+            windowMat.emissiveIntensity = 0.85;
+            ceilingLampMat.emissiveIntensity = 1.1;
+        } else {
+            windowMat.color.set('#7DD3FC');
+            windowMat.emissive.set('#000000');
+            windowMat.emissiveIntensity = 0;
+            ceilingLampMat.emissiveIntensity = 0;
+        }
+        starField.visible = Boolean(isNight);
+        moonMesh.visible = Boolean(isNight);
+        nightLights.forEach((l) => {
+            l.visible = Boolean(isNight);
+        });
+    }
 
     const upperGround = new THREE.Mesh(new THREE.PlaneGeometry(114, 78), courtyardMat);
     upperGround.rotation.x = -Math.PI / 2;
@@ -265,7 +327,9 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
                 lintel.position.set(x, floorY + 2.35, dz);
                 const sign = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.6, w * 0.6), 0.55, 0.48), signMat);
                 sign.position.set(x, floorY + 2.75, dz);
-                scene.add(win1, win2, lintel, sign);
+                const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.35), ceilingLampMat);
+                lamp.position.set(x, floorY + 2.48, z);
+                scene.add(win1, win2, lintel, sign, lamp);
 
                 // Interactive lockable 3D door panel
                 const doorPanel = new THREE.Mesh(
@@ -1159,6 +1223,10 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
             rib.rotation.z = Math.sin(t * 1.3 + idx) * 0.18;
         });
 
+        if (starField.visible) {
+            starField.rotation.y = nowMs * 0.000015;
+        }
+
         if (campfireGroup.visible) {
             const flicker = 0.9 + Math.sin(nowMs * 0.015) * 0.14 + Math.cos(nowMs * 0.023) * 0.08;
             flameOuter.scale.set(1, flicker, 1);
@@ -1241,6 +1309,7 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
         collides,
         updateDoors,
         updateRoofs,
+        setNightMode,
         drawMinimap,
     };
 }

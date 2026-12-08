@@ -320,6 +320,7 @@ export default function SpaceIndex({
             const envKey = `${resolvedTime}|${resolvedWeather}|${env.campfire ? 1 : 0}`;
             if (envKey === lastAppliedEnvKey) return;
             lastAppliedEnvKey = envKey;
+            campus.setNightMode?.(resolvedTime === 'malam');
 
             let skyHex = '#CBE4F9';
             let ambInt = 0.94;
@@ -807,7 +808,7 @@ export default function SpaceIndex({
                 droneState.pitch = Math.max(-1.1, Math.min(0.45, droneState.pitch - ddy * 0.004));
             } else if (checkFps(curB)) {
                 localActor.fpsYaw -= ddx * 0.0055;
-                localActor.fpsPitch = Math.max(-0.55, Math.min(0.45, localActor.fpsPitch - ddy * 0.004));
+                localActor.fpsPitch = Math.max(-0.55, Math.min(1.28, localActor.fpsPitch - ddy * 0.0045));
                 localActor.rotY = localActor.fpsYaw;
             }
         };
