@@ -319,6 +319,24 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
                 );
                 railGlass.position.set(x, floorY + 0.5, z + d / 2 + 1.82);
                 scene.add(slab, topRoof, railFront, railGlass);
+            } else {
+                const roofMat = new THREE.MeshStandardMaterial({ color: '#B91C1C', roughness: 0.72 });
+                const roofGroup = new THREE.Group();
+                const roofBase = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.22, d + 0.7), roofMat);
+                roofBase.position.set(x, 2.68, z);
+                const roofMid = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.5, w - 0.8), 0.45, Math.max(1.5, d - 0.8)), roofMat);
+                roofMid.position.set(x, 3.0, z);
+                const roofTop = new THREE.Mesh(
+                    new THREE.BoxGeometry(Math.max(0.8, w - 1.8), 0.22, Math.max(0.8, d - 1.8)),
+                    new THREE.MeshStandardMaterial({ color: '#991B1B', roughness: 0.7 })
+                );
+                roofTop.position.set(x, 3.3, z);
+                // Jangan beri atap di Lantai 1 9-G karena di atasnya sudah ada Lantai 2 (9-H)
+                if (slug !== 'kelas-9g-l1') {
+                    roofGroup.add(roofBase, roofMid, roofTop);
+                    scene.add(roofGroup);
+                }
+                var roomRoofGroup = slug !== 'kelas-9g-l1' ? roofGroup : null;
             }
         } else {
             const g = new THREE.Group();
@@ -327,8 +345,16 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
             const m1 = new THREE.Mesh(new THREE.BoxGeometry(w, 2.5, t), wallMat); m1.position.set(0, 1.25, -d / 2);
             const m2 = new THREE.Mesh(new THREE.BoxGeometry(t, 2.5, d), wallMat); m2.position.set(-w / 2, 1.25, 0);
             const m3 = new THREE.Mesh(new THREE.BoxGeometry(t, 2.5, d), wallMat); m3.position.set(w / 2, 1.25, 0);
-            g.add(m1, m2, m3);
+            const roofMat = new THREE.MeshStandardMaterial({ color: '#B91C1C', roughness: 0.72 });
+            const roofGroup = new THREE.Group();
+            const rBase = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.22, d + 0.7), roofMat);
+            rBase.position.set(0, 2.68, 0);
+            const rTop = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.2, w - 1.0), 0.42, Math.max(1.2, d - 1.0)), roofMat);
+            rTop.position.set(0, 2.98, 0);
+            roofGroup.add(rBase, rTop);
+            g.add(m1, m2, m3, roofGroup);
             scene.add(g);
+            var roomRoofGroup = roofGroup;
         }
 
         let spawnX = x;
@@ -371,7 +397,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         labelEl.textContent = name;
         labelsLayer.appendChild(labelEl);
 
-        buildings.push({ slug, name, x, z, w, d, type, floorColor, spawnX, spawnZ, labelEl, rotY, floorY });
+        buildings.push({ slug, name, x, z, w, d, type, floorColor, spawnX, spawnZ, labelEl, rotY, floorY, roofGroup: typeof roomRoofGroup !== 'undefined' ? roomRoofGroup : null });
     }
 
     // KOMPLEKS ATAS
@@ -814,6 +840,14 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         return false;
     }
 
+    function updateRoofs(activeSlug, inFps) {
+        buildings.forEach((b) => {
+            if (b.roofGroup) {
+                b.roofGroup.visible = inFps || b.slug !== activeSlug;
+            }
+        });
+    }
+
     function updateDoors(roomsObj = {}) {
         for (const [slug, d] of Object.entries(doors)) {
             d.mesh.visible = Boolean(roomsObj?.[slug]?.door_locked);
@@ -990,6 +1024,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         isFpsRoom,
         collides,
         updateDoors,
+        updateRoofs,
         drawMinimap,
     };
 }

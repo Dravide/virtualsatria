@@ -743,6 +743,7 @@ export default function SpaceIndex({
 
             const curBuilding = campus.getBuildingAt(localActor.x, localActor.z, localActor.y);
             const inFps = checkFps(curBuilding);
+            campus.updateRoofs?.(curBuilding?.slug || null, inFps);
 
             let dx = joyDx;
             let dz = joyDz;
