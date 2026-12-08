@@ -193,7 +193,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         scene.add(g);
     }
 
-    function addRoom({ slug, name, x, z, w, d, door = 'south', type = 'facility', floorColor = '#F8FAFC', rotY = 0 }) {
+    function addRoom({ slug, name, x, z, w, d, door = 'south', type = 'facility', floorColor = '#F8FAFC', rotY = 0, stories = 1 }) {
         const floor = new THREE.Mesh(
             new THREE.PlaneGeometry(w, d),
             new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.85 })
@@ -279,6 +279,52 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
                 scene.add(doorPanel);
                 doors[slug] = { mesh: doorPanel, minX: dx - 0.3, maxX: dx + 0.3, minZ: z - doorGap / 2, maxZ: z + doorGap / 2 };
             }
+
+            if (stories === 2) {
+                const yBase = 2.65;
+                const h2 = 2.45;
+                const slab = new THREE.Mesh(
+                    new THREE.BoxGeometry(w + 0.3, 0.2, d + (door === 'south' ? 1.8 : 0.3)),
+                    new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.75 })
+                );
+                slab.position.set(x, yBase, z + (door === 'south' ? 0.85 : 0));
+
+                const backW = new THREE.Mesh(new THREE.BoxGeometry(w, h2, t), wallMat);
+                backW.position.set(x, yBase + h2 / 2, z - d / 2);
+                const frontW = new THREE.Mesh(new THREE.BoxGeometry(w, h2, t), wallMat);
+                frontW.position.set(x, yBase + h2 / 2, z + d / 2);
+                const leftW = new THREE.Mesh(new THREE.BoxGeometry(t, h2, d), wallMat);
+                leftW.position.set(x - w / 2, yBase + h2 / 2, z);
+                const rightW = new THREE.Mesh(new THREE.BoxGeometry(t, h2, d), wallMat);
+                rightW.position.set(x + w / 2, yBase + h2 / 2, z);
+
+                const topRoof = new THREE.Mesh(
+                    new THREE.BoxGeometry(w + 0.6, 0.26, d + (door === 'south' ? 2.0 : 0.6)),
+                    new THREE.MeshStandardMaterial({ color: '#B91C1C', roughness: 0.7 })
+                );
+                topRoof.position.set(x, yBase + h2 + 0.13, z + (door === 'south' ? 0.85 : 0));
+
+                const win2L = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.2, w * 0.24), 0.95, 0.42), windowMat);
+                win2L.position.set(x - w * 0.26, yBase + 1.35, z + d / 2);
+                const win2R = win2L.clone();
+                win2R.position.x = x + w * 0.26;
+
+                scene.add(slab, backW, frontW, leftW, rightW, topRoof, win2L, win2R);
+
+                if (door === 'south') {
+                    const rail = new THREE.Mesh(
+                        new THREE.BoxGeometry(w, 0.12, 0.12),
+                        new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.4 })
+                    );
+                    rail.position.set(x, yBase + 0.95, z + d / 2 + 1.65);
+                    const railGlass = new THREE.Mesh(
+                        new THREE.BoxGeometry(w, 0.85, 0.08),
+                        new THREE.MeshStandardMaterial({ color: '#94A3B8', transparent: true, opacity: 0.45 })
+                    );
+                    railGlass.position.set(x, yBase + 0.5, z + d / 2 + 1.65);
+                    scene.add(rail, railGlass);
+                }
+            }
         } else {
             const g = new THREE.Group();
             g.position.set(x, 0, z);
@@ -338,9 +384,17 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     addRoom({ slug: 'ruang-dinas', name: 'Ruang Dinas', x: 38, z: -58, w: 6, d: 6, door: 'west', type: 'facility', floorColor: '#FEF3C7' });
     addRoom({ slug: 'wc-atas-2', name: 'WC 2.5x5m', x: 48, z: -59, w: 6, d: 3.5, door: 'south', type: 'wc', floorColor: '#E2E8F0' });
 
-    addRoom({ slug: 'kelas-9h-l2', name: 'Kelas 9-H (L-2)', x: -48, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF' });
-    addRoom({ slug: 'kelas-9g-l1', name: 'Kelas 9-G (L-1)', x: -39, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF' });
-    addRoom({ slug: 'kelas-9h', name: 'Kelas 9-H', x: -24, z: -50, w: 10, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF' });
+    addRoom({ slug: 'kelas-9h-l2', name: 'Kelas 9-H (Lt. 2)', x: -48, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', stories: 2 });
+    addRoom({ slug: 'kelas-9g-l1', name: 'Kelas 9-G (Lt. 1 & 2)', x: -39, z: -50, w: 9, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', stories: 2 });
+    addRoom({ slug: 'kelas-9h', name: 'Kelas 9-H (2 Tingkat)', x: -24, z: -50, w: 10, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF', stories: 2 });
+
+    // Tangga luar menuju Lantai 2 blok 9-G & 9-H
+    const stairMat = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.8 });
+    for (let s = 0; s < 8; s++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.32, 0.55), stairMat);
+        step.position.set(-53.4, 0.16 + s * 0.32, -46.2 - s * 0.48);
+        scene.add(step);
+    }
     addRoom({ slug: 'kelas-9i', name: 'Kelas 9-I', x: -14, z: -50, w: 10, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF' });
     addRoom({ slug: 'kelas-9j', name: 'Kelas 9-J', x: -4, z: -50, w: 10, d: 8, door: 'south', type: 'kelas', floorColor: '#EFF6FF' });
     addRoom({ slug: 'kelas-8a', name: 'Kelas 8-A', x: 8, z: -50, w: 10, d: 8, door: 'south', type: 'kelas', floorColor: '#ECFDF5' });
