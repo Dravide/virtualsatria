@@ -48,6 +48,8 @@ export class CloudflareSfuAudioClient {
         this.speakerMode = 'loudspeaker'; // 'loudspeaker' | 'normal' | 'mute'
         this.autoplayBlocked = false;
         this.desiredMicEnabled = false;
+        this.lastSpeakers = [];
+        this.retryTimer = null;
         this.queue = Promise.resolve();
 
         this.unlockAudio = this.unlockAudio.bind(this);
@@ -344,7 +346,7 @@ export class CloudflareSfuAudioClient {
                     await new Promise((r) => setTimeout(r, 300));
 
                     this.published = true;
-                    this.onStatusChange?.({ micError: null });
+                    this.onStatusChange?.({ micError: null, published: true });
                 }
             } catch {
                 this.onStatusChange?.({
@@ -355,8 +357,13 @@ export class CloudflareSfuAudioClient {
     }
 
     async syncRemoteSpeakers(speakers) {
+        this.lastSpeakers = speakers;
         return this.enqueue(async () => {
             if (!this.sessionId || this.simulated || !this.pc) return;
+
+            if (this.audioCtx && this.audioCtx.state === 'suspended') {
+                this.audioCtx.resume().catch(() => {});
+            }
 
             const desired = new Map();
             speakers.forEach((s) => {
@@ -410,17 +417,27 @@ export class CloudflareSfuAudioClient {
             });
 
             if (!res.ok) {
+                clearTimeout(this.retryTimer);
+                this.retryTimer = setTimeout(() => this.syncRemoteSpeakers(this.lastSpeakers), 2000);
                 return;
             }
 
             const data = await res.json();
+            let hasTrackError = false;
 
             (data.tracks || []).forEach((t, idx) => {
                 const key = toPull[idx]?.key;
                 if (key && t.mid && !t.errorCode) {
                     this.subscribed.set(key, { mid: t.mid, remoteEntry: null });
+                } else if (t.errorCode) {
+                    hasTrackError = true;
                 }
             });
+
+            if (hasTrackError) {
+                clearTimeout(this.retryTimer);
+                this.retryTimer = setTimeout(() => this.syncRemoteSpeakers(this.lastSpeakers), 2000);
+            }
 
             if (data.requiresImmediateRenegotiation && data.sessionDescription) {
                 await this.pc.setRemoteDescription(new RTCSessionDescription(data.sessionDescription));
@@ -439,6 +456,7 @@ export class CloudflareSfuAudioClient {
     }
 
     destroy() {
+        clearTimeout(this.retryTimer);
         window.removeEventListener('pointerdown', this.unlockAudio);
         window.removeEventListener('keydown', this.unlockAudio);
         this.localStream?.getTracks().forEach((t) => t.stop());

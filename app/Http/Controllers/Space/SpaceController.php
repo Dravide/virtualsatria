@@ -105,8 +105,8 @@ class SpaceController extends Controller
             'seat_id' => $validated['seat_id'] ?? null,
             'mic_on' => $validated['mic_on'],
             'hand_raised' => $user->isSiswa() ? $validated['hand_raised'] : false,
-            'sfu_session_id' => $validated['sfu_session_id'] ?? $presence->sfu_session_id,
-            'sfu_track_name' => $validated['sfu_track_name'] ?? $presence->sfu_track_name,
+            'sfu_session_id' => $validated['sfu_session_id'] ?? null,
+            'sfu_track_name' => $validated['sfu_track_name'] ?? null,
             'last_seen_at' => now(),
         ]);
 
@@ -140,6 +140,7 @@ class SpaceController extends Controller
         }
 
         $room->update(['door_locked' => ! $room->door_locked]);
+        $this->forgetRoomsCache();
 
         return response()->json([
             'room' => [
@@ -229,6 +230,7 @@ class SpaceController extends Controller
         $room->update([
             'whiteboard_content' => filled($validated['content'] ?? null) ? trim((string) $validated['content']) : null,
         ]);
+        $this->forgetRoomsCache();
 
         return response()->json([
             'slug' => $room->slug,
@@ -309,6 +311,7 @@ class SpaceController extends Controller
                 ? ($validated['board_text'] ?? $room->whiteboard_content)
                 : $room->whiteboard_content,
         ]);
+        $this->forgetRoomsCache();
 
         return response()->json([
             'slug' => $room->slug,
@@ -361,11 +364,17 @@ class SpaceController extends Controller
         $payload['quiz_answers'] = $answers;
 
         $room->update(['learning_payload' => $payload]);
+        $this->forgetRoomsCache();
 
         return response()->json([
             'correct' => $isCorrect,
             'answer' => $validated['answer'],
         ]);
+    }
+
+    private function forgetRoomsCache(): void
+    {
+        Cache::forget('space_rooms_base');
     }
 
     /**
@@ -376,18 +385,11 @@ class SpaceController extends Controller
         $user = auth()->user();
         $isSiswa = $user && $user->isSiswa();
 
-        return Room::query()
-            ->where('is_active', true)
-            ->get()
-            ->mapWithKeys(function (Room $room) use ($isSiswa, $user): array {
-                $payload = is_array($room->learning_payload) ? $room->learning_payload : null;
-                if ($isSiswa && $payload !== null) {
-                    $myAnswer = $payload['quiz_answers'][(string) $user->id] ?? null;
-                    unset($payload['quiz_correct'], $payload['quiz_answers']);
-                    $payload['my_answer'] = $myAnswer;
-                }
-
-                return [
+        $baseRooms = Cache::remember('space_rooms_base', 5, function (): array {
+            return Room::query()
+                ->where('is_active', true)
+                ->get()
+                ->mapWithKeys(fn (Room $room): array => [
                     $room->slug => [
                         'id' => $room->id,
                         'slug' => $room->slug,
@@ -398,11 +400,28 @@ class SpaceController extends Controller
                         'whiteboard_content' => $room->whiteboard_content,
                         'learning_mode_active' => (bool) $room->learning_mode_active,
                         'learning_mode_type' => $room->learning_mode_type ?? 'board',
-                        'learning_payload' => $payload,
+                        'learning_payload' => is_array($room->learning_payload) ? $room->learning_payload : null,
                     ],
-                ];
-            })
-            ->all();
+                ])
+                ->all();
+        });
+
+        if (! $isSiswa) {
+            return $baseRooms;
+        }
+
+        $uid = (string) $user->id;
+        foreach ($baseRooms as $slug => $roomData) {
+            $payload = $roomData['learning_payload'] ?? null;
+            if (is_array($payload)) {
+                $myAnswer = $payload['quiz_answers'][$uid] ?? null;
+                unset($payload['quiz_correct'], $payload['quiz_answers']);
+                $payload['my_answer'] = $myAnswer;
+                $baseRooms[$slug]['learning_payload'] = $payload;
+            }
+        }
+
+        return $baseRooms;
     }
 
     /**
@@ -410,33 +429,35 @@ class SpaceController extends Controller
      */
     private function serializeParticipants(): array
     {
-        return SpacePresence::query()
-            ->with('user:id,name,gender,role,avatar_color,accessory')
-            ->where('last_seen_at', '>=', now()->subMinutes(5))
-            ->get()
-            ->filter(fn (SpacePresence $p): bool => $p->user !== null)
-            ->map(fn (SpacePresence $p): array => [
-                'user_id' => $p->user_id,
-                'name' => $p->user->name,
-                'gender' => $p->user->gender?->value ?? 'L',
-                'role' => $p->user->role->value,
-                'color' => $p->user->avatar_color,
-                'accessory' => $p->user->accessory ?? 'none',
-                'room_slug' => $p->room_slug,
-                'x' => $p->x,
-                'z' => $p->z,
-                'rot_y' => $p->rot_y,
-                'seat_id' => $p->seat_id,
-                'mic_on' => $p->mic_on,
-                'mic_allowed' => $p->mic_allowed,
-                'hand_raised' => $p->hand_raised,
-                'chat_message' => ($p->chat_expires_at && $p->chat_expires_at->isFuture()) ? $p->chat_message : null,
-                'emoji_reaction' => ($p->emoji_expires_at && $p->emoji_expires_at->isFuture()) ? $p->emoji_reaction : null,
-                'sfu_session_id' => $p->sfu_session_id,
-                'sfu_track_name' => $p->sfu_track_name,
-            ])
-            ->values()
-            ->all();
+        return Cache::remember('space_participants_snap', now()->addMilliseconds(300), function (): array {
+            return SpacePresence::query()
+                ->with('user:id,name,gender,role,avatar_color,accessory')
+                ->where('last_seen_at', '>=', now()->subMinutes(5))
+                ->get()
+                ->filter(fn (SpacePresence $p): bool => $p->user !== null)
+                ->map(fn (SpacePresence $p): array => [
+                    'user_id' => $p->user_id,
+                    'name' => $p->user->name,
+                    'gender' => $p->user->gender?->value ?? 'L',
+                    'role' => $p->user->role->value,
+                    'color' => $p->user->avatar_color,
+                    'accessory' => $p->user->accessory ?? 'none',
+                    'room_slug' => $p->room_slug,
+                    'x' => $p->x,
+                    'z' => $p->z,
+                    'rot_y' => $p->rot_y,
+                    'seat_id' => $p->seat_id,
+                    'mic_on' => $p->mic_on,
+                    'mic_allowed' => $p->mic_allowed,
+                    'hand_raised' => $p->hand_raised,
+                    'chat_message' => ($p->chat_expires_at && $p->chat_expires_at->isFuture()) ? $p->chat_message : null,
+                    'emoji_reaction' => ($p->emoji_expires_at && $p->emoji_expires_at->isFuture()) ? $p->emoji_reaction : null,
+                    'sfu_session_id' => $p->sfu_session_id,
+                    'sfu_track_name' => $p->sfu_track_name,
+                ])
+                ->values()
+                ->all();
+        });
     }
 
     public function claimBadge(Request $request, SatriaBadge $satriaBadge): JsonResponse

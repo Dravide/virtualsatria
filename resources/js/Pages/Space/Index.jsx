@@ -107,13 +107,15 @@ export default function SpaceIndex({
         seatId: null,
         isTeacherSeat: false,
         bikeId: null,
-        micOn: true,
+        micOn: isGuruOrAdmin,
         micAllowed: isGuruOrAdmin,
         handRaised: false,
     });
 
     const roomsRef = useRef(initialRooms);
     const participantsRef = useRef(initialParticipants);
+    const mePosRef = useRef({ x: isGuruOrAdmin ? 5 : -34, z: isGuruOrAdmin ? 3 : 7 });
+    const lastSummonIdRef = useRef(initialSummon?.id ?? null);
     const alwaysFpsRef = useRef(false);
     const lastParticipantsSigRef = useRef('');
     const lastUiSnapRef = useRef('');
@@ -162,13 +164,26 @@ export default function SpaceIndex({
     }, [uiState.micOn, uiState.isTeacherRoom, uiState.micAllowed, isGuruOrAdmin]);
 
     useEffect(() => {
-        const speakersInRoom = participantsState.filter((p) => {
-            if (p.user_id === meUser.id || !p.mic_on) return false;
+        const candidates = participantsState.filter((p) => {
+            if (p.user_id === meUser.id || !p.mic_on || !p.sfu_session_id || !p.sfu_track_name) return false;
             if (p.room_slug === uiState.room) return true;
             // Panggung broadcasts directly to everyone in Lapangan SATRIA
             if (uiState.room === 'lapangan' && p.room_slug === 'panggung') return true;
             return false;
         });
+
+        // Prioritize Guru/Admin speakers first, then nearest classmates (max 8 concurrent WebRTC audio tracks)
+        const mx = mePosRef.current.x;
+        const mz = mePosRef.current.z;
+        const speakersInRoom = [...candidates]
+            .sort((a, b) => {
+                const aPri = a.role === 'guru' || a.role === 'admin' ? 0 : 1;
+                const bPri = b.role === 'guru' || b.role === 'admin' ? 0 : 1;
+                if (aPri !== bPri) return aPri - bPri;
+                return Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz);
+            })
+            .slice(0, 8);
+
         sfuClientRef.current?.syncRemoteSpeakers(speakersInRoom);
     }, [participantsState, uiState.room, meUser.id]);
 
@@ -262,9 +277,9 @@ export default function SpaceIndex({
             pendingSeatId: null,
             targetX: null,
             targetZ: null,
-            micOn: true,
+            micOn: isGuruOrAdmin,
             micAllowed: isGuruOrAdmin,
-            userMutedOpen: false,
+            userMutedOpen: !isGuruOrAdmin,
             lastRoom: isGuruOrAdmin ? 'panggung' : 'lapangan',
             handRaised: false,
             chatMessage: '',
@@ -319,8 +334,7 @@ export default function SpaceIndex({
                 localActor.lastRoom = rm;
 
                 if (!isTeacherRoom) {
-                    if (prevTeacher) localActor.userMutedOpen = false;
-                    if (!localActor.userMutedOpen) localActor.micOn = true;
+                    if (prevTeacher) localActor.micOn = false;
                 } else {
                     localActor.micOn = Boolean(localActor.micAllowed);
                 }
@@ -773,6 +787,10 @@ export default function SpaceIndex({
 
         let syncDisposed = false;
         let syncTimer = null;
+        let lastSentX = localActor.x;
+        let lastSentZ = localActor.z;
+        let lastSentMovingAt = 0;
+
         async function runSync() {
             if (syncDisposed || isSupersededTab) return;
             const rm = campus.getRoomSlugAt(localActor.x, localActor.z, localActor.y);
@@ -780,6 +798,11 @@ export default function SpaceIndex({
             const isPub = Boolean(sfuClientRef.current?.isPublished());
             const outgoingChat = localActor.pendingChat;
             const outgoingEmoji = localActor.pendingEmoji;
+            if (Math.hypot(localActor.x - lastSentX, localActor.z - lastSentZ) > 0.05) {
+                lastSentX = localActor.x;
+                lastSentZ = localActor.z;
+                lastSentMovingAt = Date.now();
+            }
             try {
                 const res = await fetch('/space/sync', {
                     method: 'POST',
@@ -812,7 +835,12 @@ export default function SpaceIndex({
                         setNotice('⚠️ Akun ini aktif di perangkat/tab lain.');
                         return;
                     }
-                    setActiveSummon(data?.active_summon || null);
+                    const nextSummon = data?.active_summon || null;
+                    const nextSummonId = nextSummon?.id ?? null;
+                    if (nextSummonId !== lastSummonIdRef.current) {
+                        lastSummonIdRef.current = nextSummonId;
+                        setActiveSummon(nextSummon);
+                    }
                     if (data?.rooms) {
                         roomsRef.current = data.rooms;
                         setRoomsState((prev) => {
@@ -851,7 +879,8 @@ export default function SpaceIndex({
                 // ignore transient network errors
             } finally {
                 if (!syncDisposed && !isSupersededTab) {
-                    syncTimer = setTimeout(runSync, 260);
+                    const recentlyMoved = Date.now() - lastSentMovingAt < 2500 || localActor.targetX !== null;
+                    syncTimer = setTimeout(runSync, recentlyMoved ? 420 : 800);
                 }
             }
         }
@@ -859,6 +888,7 @@ export default function SpaceIndex({
 
         let rafId = 0;
         let lastTime = performance.now();
+        let lastMinimapAt = 0;
         const proj = new THREE.Vector3();
         const desiredCamPos = new THREE.Vector3();
         const lookTarget = new THREE.Vector3();
@@ -874,9 +904,11 @@ export default function SpaceIndex({
             const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
             lastTime = now;
             const nowMs = Date.now();
-            const remoteSmooth = 1 - Math.exp(-7.5 * dt);
+            const remoteSmooth = 1 - Math.exp(-5.5 * dt);
             const rotSmooth = 1 - Math.exp(-16 * dt);
             const camSmooth = 1 - Math.exp(-9.0 * dt);
+            mePosRef.current.x = localActor.x;
+            mePosRef.current.z = localActor.z;
 
             campus.updateDoors(roomsRef.current);
 
@@ -1133,7 +1165,10 @@ export default function SpaceIndex({
             });
 
             campus.animateCampusProps?.(nowMs);
-            campus.drawMinimap(mCtx, localActor.x, localActor.z, participantsRef.current, meUser.id);
+            if (now - lastMinimapAt > 120) {
+                lastMinimapAt = now;
+                campus.drawMinimap(mCtx, localActor.x, localActor.z, participantsRef.current, meUser.id);
+            }
             renderer.render(scene, camera);
         }
 
