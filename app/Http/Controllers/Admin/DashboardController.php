@@ -187,6 +187,27 @@ class DashboardController extends Controller
         return back()->with('success', "Status pintu {$room->name} diperbarui.");
     }
 
+    public function bulkRoomLock(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'locked' => ['required', 'boolean'],
+        ]);
+
+        $locked = (bool) $validated['locked'];
+
+        $updated = Room::query()
+            ->where(function ($query): void {
+                $query->where('slug', 'like', 'kelas-%')
+                    ->orWhere('slug', 'like', 'lab-%')
+                    ->orWhereIn('slug', ['media-center', 'ruang-konseling', 'ruang-passus']);
+            })
+            ->update(['door_locked' => $locked]);
+
+        $label = $locked ? 'ditutup' : 'dibuka';
+
+        return back()->with('success', "{$updated} pintu ruangan berhasil {$label} semua.");
+    }
+
     public function storeTrophy(Request $request): RedirectResponse
     {
         $validated = $request->validate([

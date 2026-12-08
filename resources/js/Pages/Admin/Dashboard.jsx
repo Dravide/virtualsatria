@@ -352,14 +352,32 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                     <CardTitle>Daftar Ruangan Virtual ({filteredRooms.length})</CardTitle>
                                     <CardDescription>Ruangan 3D SMP Negeri 1 Cipanas yang aktif.</CardDescription>
                                 </div>
-                                <div className="relative w-full sm:w-64">
-                                    <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-zinc-400" />
-                                    <Input
-                                        placeholder="Cari ruangan..."
-                                        value={roomSearch}
-                                        onChange={(e) => setRoomSearch(e.target.value)}
-                                        className="pl-9"
-                                    />
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => router.post('/admin/rooms/bulk-lock', { locked: true })}
+                                    >
+                                        <DoorClosed className="h-3.5 w-3.5" />
+                                        Tutup Semua Pintu
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => router.post('/admin/rooms/bulk-lock', { locked: false })}
+                                    >
+                                        <DoorOpen className="h-3.5 w-3.5" />
+                                        Buka Semua Pintu
+                                    </Button>
+                                    <div className="relative w-full sm:w-56">
+                                        <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-zinc-400" />
+                                        <Input
+                                            placeholder="Cari ruangan..."
+                                            value={roomSearch}
+                                            onChange={(e) => setRoomSearch(e.target.value)}
+                                            className="pl-9"
+                                        />
+                                    </div>
                                 </div>
                             </CardHeader>
                             <CardContent className="p-0">

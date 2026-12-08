@@ -37,6 +37,7 @@ Route::middleware(['auth', 'role:admin'])
         Route::post('/users/activate-all', [DashboardController::class, 'activateAllUsers'])->name('users.activate-all');
         Route::delete('/users/{user}', [DashboardController::class, 'destroyUser'])->name('users.destroy');
         Route::post('/rooms/{room}/toggle-lock', [DashboardController::class, 'toggleRoomLock'])->name('rooms.toggle-lock');
+        Route::post('/rooms/bulk-lock', [DashboardController::class, 'bulkRoomLock'])->name('rooms.bulk-lock');
         Route::post('/trophies', [DashboardController::class, 'storeTrophy'])->name('trophies.store');
         Route::delete('/trophies/{trophy}', [DashboardController::class, 'destroyTrophy'])->name('trophies.destroy');
         Route::post('/mading', [DashboardController::class, 'storeMading'])->name('mading.store');
