@@ -54,6 +54,7 @@ export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor =
     const isTeacher = role === 'guru' || role === 'admin';
     const isFemale = gender === 'P';
     const root = new THREE.Group();
+    root.scale.setScalar(isTeacher ? 0.72 : 0.66);
 
     // Speaking indicator ring (depthWrite: false prevents Z-fighting/flicker when 2 users meet)
     const ringMat = new THREE.MeshBasicMaterial({
@@ -215,7 +216,6 @@ export function createSchoolAvatar({ role = 'siswa', gender = 'L', accentColor =
         const gR = gL.clone();
         gR.position.x = 0.12;
         headGroup.add(gBar, gL, gR);
-        root.scale.setScalar(1.07);
     }
 
     bodyRoot.add(headGroup);

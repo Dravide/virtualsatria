@@ -684,7 +684,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
             const h = container.clientHeight;
 
             if (inFps) {
-                const eyeY = localActor.seatId ? 1.22 : (onStage ? 2.6 : 1.62);
+                const eyeY = localActor.seatId ? 0.98 : (onStage ? 2.25 : 1.32);
                 desiredCamPos.set(localActor.x, eyeY, localActor.z);
                 camera.position.lerp(desiredCamPos, 0.24);
 
@@ -720,7 +720,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     nowMs,
                 });
 
-                proj.set(localActor.x, localActor.seatId ? 2.05 : (onStage ? 3.1 : 2.15), localActor.z).project(camera);
+                proj.set(localActor.x, localActor.seatId ? 1.55 : (onStage ? 2.6 : 1.6), localActor.z).project(camera);
                 localActor.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
                 localActor.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 localActor.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
@@ -806,7 +806,7 @@ export default function SpaceIndex({ rooms: initialRooms, participants: initialP
                     nowMs,
                 });
 
-                proj.set(rem.x, p.seat_id ? 2.05 : (remOnStage ? 3.1 : 2.15), rem.z).project(camera);
+                proj.set(rem.x, p.seat_id ? 1.55 : (remOnStage ? 2.6 : 1.6), rem.z).project(camera);
                 rem.lbl.wrap.style.display = proj.z < 1 ? 'flex' : 'none';
                 rem.lbl.wrap.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
                 rem.lbl.wrap.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
