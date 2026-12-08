@@ -1,29 +1,44 @@
 import { Head, useForm, usePage } from '@inertiajs/react';
-import { Lock, LogIn, Sparkles, User } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { buildCampusMap } from '../../lib/campusMap';
 import { createSchoolAvatar, updateSchoolAvatarPose } from '../../lib/schoolAvatar';
-import { Button } from '../../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
-import { Input } from '../../components/ui/input';
 
 export default function Login() {
     const { flash } = usePage().props;
     const inactiveUsername = flash?.inactive_username || '';
     const bgRef = useRef(null);
+
     const [cardFocused, setCardFocused] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const [motionPaused, setMotionPaused] = useState(() => {
+        if (typeof window !== 'undefined' && window.matchMedia) {
+            return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        }
+        return false;
+    });
+
+    const motionPausedRef = useRef(motionPaused);
+    useEffect(() => {
+        motionPausedRef.current = motionPaused;
+    }, [motionPaused]);
 
     useEffect(() => {
         const container = bgRef.current;
         if (!container) return undefined;
+
+        let renderer;
+        try {
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        } catch {
+            return undefined;
+        }
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#CBE4F9');
         scene.fog = new THREE.Fog('#CBE4F9', 42, 120);
 
         const camera = new THREE.PerspectiveCamera(44, container.clientWidth / Math.max(1, container.clientHeight), 0.5, 220);
-        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         renderer.setSize(container.clientWidth, container.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
         container.appendChild(renderer.domElement);
@@ -38,7 +53,7 @@ export default function Login() {
 
         const demoActors = [
             {
-                mesh: createSchoolAvatar({ role: 'siswa', gender: 'P', accentColor: '#EC4899', accessory: 'hijab' }),
+                mesh: createSchoolAvatar({ role: 'siswa', gender: 'P', accentColor: '#021A54', accessory: 'hijab' }),
                 cx: -26,
                 cz: 7,
                 rx: 7,
@@ -47,7 +62,7 @@ export default function Login() {
                 phase: 0,
             },
             {
-                mesh: createSchoolAvatar({ role: 'siswa', gender: 'L', accentColor: '#3B82F6', accessory: 'topi' }),
+                mesh: createSchoolAvatar({ role: 'siswa', gender: 'L', accentColor: '#D97706', accessory: 'topi' }),
                 cx: -14,
                 cz: -8,
                 rx: 8,
@@ -76,19 +91,19 @@ export default function Login() {
         };
         window.addEventListener('resize', onResize);
 
+        let virtualNow = 0;
+        let lastFrame = performance.now();
         let rafId = 0;
-        const animate = (now = performance.now()) => {
-            rafId = requestAnimationFrame(animate);
-            const t = now * 0.00018;
 
-            // Smooth cinematic orbit across Gapura, Lapangan SATRIA, and school buildings
+        const renderFrame = (timeMs) => {
+            const t = timeMs * 0.00018;
             const camX = -12 + Math.sin(t) * 24;
             const camZ = 18 + Math.cos(t * 0.85) * 14;
             camera.position.set(camX, 14 + Math.sin(t * 1.4) * 2.5, camZ);
             camera.lookAt(-10 + Math.sin(t * 0.6) * 8, 1.5, -14);
 
             demoActors.forEach((a, idx) => {
-                const ang = now * 0.0006 * a.speed + a.phase;
+                const ang = timeMs * 0.0006 * a.speed + a.phase;
                 const x = a.cx + Math.cos(ang) * a.rx;
                 const z = a.cz + Math.sin(ang) * a.rz;
                 const vx = -Math.sin(ang) * a.rx;
@@ -96,16 +111,28 @@ export default function Login() {
                 a.mesh.position.set(x, a.baseY || 0, z);
                 a.mesh.rotation.y = Math.atan2(vx, vz);
                 updateSchoolAvatarPose(a.mesh, {
-                    moving: true,
-                    walkPhase: now * 0.012 + idx,
+                    moving: !motionPausedRef.current,
+                    walkPhase: timeMs * 0.012 + idx,
                     sitting: false,
-                    handRaised: idx === 0 && Math.sin(now * 0.002) > 0.6,
+                    handRaised: false,
                     speaking: false,
-                    nowMs: now,
+                    nowMs: timeMs,
                 });
             });
 
             renderer.render(scene, camera);
+        };
+
+        renderFrame(0);
+
+        const animate = (now = performance.now()) => {
+            rafId = requestAnimationFrame(animate);
+            const dt = Math.min(60, now - lastFrame);
+            lastFrame = now;
+            if (!motionPausedRef.current) {
+                virtualNow += dt;
+                renderFrame(virtualNow);
+            }
         };
         animate();
 
@@ -146,152 +173,185 @@ export default function Login() {
         });
     }
 
-    const isFormActive = cardFocused || Boolean(data.username || data.password || inactiveUsername || errors.username || errors.password);
+    const isFormActive =
+        cardFocused || Boolean(data.username || data.password || inactiveUsername || errors.username || errors.password);
 
     return (
-        <div className="relative min-h-screen flex items-center justify-center overflow-hidden bg-[#CBE4F9] p-4">
-            <Head title="Login" />
+        <div className="relative flex min-h-dvh flex-col justify-between overflow-x-hidden bg-[#CBE4F9] p-4 sm:p-6">
+            <Head title="Masuk Virtual Satria" />
 
-            {/* Live 3D Virtual School Background */}
+            {/* Live 3D Campus Background */}
             <div ref={bgRef} className="pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
             <div
-                className={`pointer-events-none fixed inset-0 z-0 transition-all duration-300 ${
-                    isFormActive ? 'bg-zinc-950/20 backdrop-blur-[1.5px]' : 'bg-transparent'
+                className={`pointer-events-none fixed inset-0 z-0 transition-colors duration-300 ${
+                    isFormActive ? 'bg-zinc-950/25' : 'bg-zinc-950/5'
                 }`}
+                aria-hidden="true"
             />
 
-            <div className="relative z-10 w-full max-w-[390px] space-y-3">
+            {/* Top bar: motion pause control for accessibility (R-39) */}
+            <div className="relative z-10 flex justify-end">
+                <button
+                    type="button"
+                    aria-pressed={motionPaused}
+                    onClick={() => setMotionPaused((v) => !v)}
+                    className="min-h-[44px] cursor-pointer rounded-lg border border-zinc-300 bg-white/90 px-3.5 py-2 text-xs font-semibold text-[#021A54] shadow-sm transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#021A54]"
+                >
+                    {motionPaused ? 'Putar latar 3D' : 'Jeda latar 3D'}
+                </button>
+            </div>
+
+            <main className="relative z-10 mx-auto my-auto w-full max-w-[400px] py-4">
                 {flash?.success && (
-                    <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-900 shadow-lg backdrop-blur-md">
+                    <div
+                        role="status"
+                        className="mb-3 rounded-xl border border-emerald-700/20 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900 shadow-sm"
+                    >
                         {flash.success}
                     </div>
                 )}
 
-                <Card
+                <section
+                    aria-label="Formulir masuk akun"
                     onFocusCapture={() => setCardFocused(true)}
                     onBlurCapture={(e) => {
                         if (!e.currentTarget.contains(e.relatedTarget)) {
                             setCardFocused(false);
                         }
                     }}
-                    className={`overflow-hidden rounded-2xl transition-all duration-300 ${
+                    className={`overflow-hidden rounded-2xl border transition-all duration-300 ${
                         isFormActive
-                            ? 'border-white/90 bg-white/92 shadow-2xl backdrop-blur-xl'
-                            : 'border-white/45 bg-white/24 shadow-lg backdrop-blur-[3px]'
+                            ? 'border-zinc-200 bg-white shadow-2xl'
+                            : 'border-white/80 bg-white/80 shadow-xl backdrop-blur-md'
                     }`}
                 >
-                    <div
-                        className={`border-b border-white/15 px-6 py-4 text-white transition-all duration-300 ${
-                            isFormActive ? 'bg-[#021A54]' : 'bg-[#021A54]/65 backdrop-blur-md'
-                        }`}
-                    >
-                        <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-amber-300 uppercase">
-                            <Sparkles className="h-3 w-3" />
-                            SMPN 1 Cipanas • 3D Space
-                        </div>
-                        <h1 className="text-xl font-bold tracking-tight">Virtual Satria</h1>
-                        <p className="text-xs text-sky-100/85">
-                            Masuk ke ruang belajar &amp; lapangan virtual 3D
+                    {/* Gapura gold-ochre identity motif + Navy institutional header */}
+                    <div className="h-1.5 w-full bg-[#D97706]" aria-hidden="true" />
+                    <div className="bg-[#021A54] px-6 py-5 text-white">
+                        <p className="text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
+                            SMP Negeri 1 Cipanas
+                        </p>
+                        <h1 className="mt-1 text-2xl font-bold tracking-tight text-white">
+                            Virtual Satria
+                        </h1>
+                        <p className="mt-1 text-xs leading-relaxed text-zinc-200">
+                            Masuk dengan akun sekolah untuk membuka ruang belajar 3D.
                         </p>
                     </div>
 
-                    <CardContent className="space-y-4 p-6">
-                        <form onSubmit={submit} className="space-y-3.5">
+                    <div className="space-y-4 p-5 sm:p-6">
+                        <form onSubmit={submit} className="space-y-4">
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-[#021A54]" htmlFor="username">
+                                <label className="block text-xs font-semibold text-[#021A54]" htmlFor="username">
                                     Username
                                 </label>
-                                <div className="relative">
-                                    <User className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                                    <Input
-                                        id="username"
-                                        type="text"
-                                        autoCapitalize="none"
-                                        autoCorrect="off"
-                                        value={data.username}
-                                        onChange={(e) => setData('username', e.target.value)}
-                                        placeholder="Masukkan username"
-                                        className={`h-10 rounded-xl pl-9 text-sm transition-colors duration-300 focus-visible:ring-[#021A54] ${
-                                            isFormActive ? 'border-zinc-200 bg-white' : 'border-white/55 bg-white/45 placeholder:text-zinc-700'
-                                        }`}
-                                        required
-                                    />
-                                </div>
+                                <input
+                                    id="username"
+                                    type="text"
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
+                                    autoComplete="username"
+                                    value={data.username}
+                                    onChange={(e) => setData('username', e.target.value)}
+                                    placeholder="Masukkan username"
+                                    aria-invalid={Boolean(errors.username)}
+                                    className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-950 placeholder:text-zinc-500 focus:border-[#021A54] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#021A54]"
+                                    required
+                                />
                                 {errors.username && (
-                                    <p className="text-xs font-medium text-red-600">{errors.username}</p>
+                                    <p role="alert" className="text-xs font-medium text-red-700">
+                                        {errors.username}
+                                    </p>
                                 )}
                             </div>
 
                             <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-[#021A54]" htmlFor="password">
+                                <label className="block text-xs font-semibold text-[#021A54]" htmlFor="password">
                                     Password
                                 </label>
-                                <div className="relative">
-                                    <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                                    <Input
+                                <div className="flex gap-2">
+                                    <input
                                         id="password"
-                                        type="password"
+                                        type={showPassword ? 'text' : 'password'}
+                                        autoComplete="current-password"
                                         value={data.password}
                                         onChange={(e) => setData('password', e.target.value)}
-                                        placeholder="••••••••"
-                                        className={`h-10 rounded-xl pl-9 text-sm transition-colors duration-300 focus-visible:ring-[#021A54] ${
-                                            isFormActive ? 'border-zinc-200 bg-white' : 'border-white/55 bg-white/45 placeholder:text-zinc-700'
-                                        }`}
+                                        placeholder="Masukkan password"
+                                        aria-invalid={Boolean(errors.password)}
+                                        className="h-11 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-950 placeholder:text-zinc-500 focus:border-[#021A54] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#021A54]"
                                         required
                                     />
+                                    <button
+                                        type="button"
+                                        aria-pressed={showPassword}
+                                        aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                                        onClick={() => setShowPassword((v) => !v)}
+                                        className="min-h-[44px] shrink-0 cursor-pointer rounded-lg border border-zinc-300 bg-zinc-50 px-3 text-xs font-semibold text-[#021A54] transition-colors hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#021A54]"
+                                    >
+                                        {showPassword ? 'Tutup' : 'Lihat'}
+                                    </button>
                                 </div>
                                 {errors.password && (
-                                    <p className="text-xs font-medium text-red-600">{errors.password}</p>
+                                    <p role="alert" className="text-xs font-medium text-red-700">
+                                        {errors.password}
+                                    </p>
                                 )}
                             </div>
 
-                            <Button
+                            <button
                                 type="submit"
-                                className={`h-10 w-full rounded-xl text-sm font-semibold text-white shadow-md transition-all duration-300 ${
-                                    isFormActive ? 'bg-[#021A54] hover:bg-[#032675]' : 'bg-[#021A54]/75 hover:bg-[#021A54]'
-                                }`}
                                 disabled={processing}
+                                className="min-h-[44px] w-full cursor-pointer rounded-lg bg-[#021A54] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#032675] active:bg-[#01123B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#021A54] disabled:cursor-not-allowed disabled:opacity-60"
                             >
-                                <LogIn className="h-4 w-4" />
-                                {processing ? 'Memproses...' : 'Masuk ke Virtual Space'}
-                            </Button>
+                                {processing ? 'Memproses...' : 'Masuk ke Ruang 3D'}
+                            </button>
                         </form>
 
                         {inactiveUsername && (
                             <form
                                 onSubmit={submitActivation}
-                                className="space-y-2.5 rounded-xl border border-amber-300/80 bg-amber-50/90 p-3.5"
+                                className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
                             >
                                 <div>
-                                    <div className="text-xs font-semibold text-amber-900">
+                                    <p className="text-xs font-bold text-[#92400E]">
                                         Akun @{inactiveUsername} belum aktif
-                                    </div>
-                                    <p className="text-[11px] text-amber-800">
-                                        Ajukan pengaktifan akun agar Admin segera mengaktifkan akun Anda.
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-[#92400E]">
+                                        Kirim pengajuan agar Admin mengaktifkan akun Anda.
                                     </p>
                                 </div>
-                                <Input
-                                    type="text"
-                                    maxLength={200}
-                                    value={activationForm.data.note}
-                                    onChange={(e) => activationForm.setData('note', e.target.value)}
-                                    placeholder="Catatan (opsional, misal: Kelas 7-A)"
-                                    className="rounded-lg bg-white text-xs"
-                                />
-                                <Button
+                                <div>
+                                    <label className="sr-only" htmlFor="activation_note">
+                                        Catatan kelas atau keterangan
+                                    </label>
+                                    <input
+                                        id="activation_note"
+                                        type="text"
+                                        maxLength={200}
+                                        value={activationForm.data.note}
+                                        onChange={(e) => activationForm.setData('note', e.target.value)}
+                                        placeholder="Catatan kelas (misal: Kelas 7-A)"
+                                        className="h-11 w-full rounded-lg border border-amber-300 bg-white px-3 text-xs text-zinc-950 placeholder:text-zinc-500 focus:border-[#021A54] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#021A54]"
+                                    />
+                                </div>
+                                <button
                                     type="submit"
-                                    variant="outline"
-                                    size="sm"
-                                    className="w-full rounded-lg border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
                                     disabled={activationForm.processing}
+                                    className="min-h-[44px] w-full cursor-pointer rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#021A54] disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                     {activationForm.processing ? 'Mengirim...' : 'Ajukan Pengaktifan Akun'}
-                                </Button>
+                                </button>
                             </form>
                         )}
-                    </CardContent>
-                </Card>
-            </div>
+                    </div>
+                </section>
+            </main>
+
+            <footer className="relative z-10 text-center">
+                <span className="inline-block rounded-lg bg-white/85 px-3 py-1.5 text-[11px] font-medium text-[#021A54]">
+                    Portal Pembelajaran 3D SMP Negeri 1 Cipanas
+                </span>
+            </footer>
         </div>
     );
 }
