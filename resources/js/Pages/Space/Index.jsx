@@ -106,6 +106,7 @@ export default function SpaceIndex({
         inFps: false,
         seatId: null,
         isTeacherSeat: false,
+        bikeId: null,
         micOn: true,
         micAllowed: isGuruOrAdmin,
         handRaised: false,
@@ -273,6 +274,7 @@ export default function SpaceIndex({
             emojiExpiresAt: 0,
             pendingEmoji: null,
             accessory: meUser.accessory || 'none',
+            bikeId: null,
             throwUntil: 0,
             walkPhase: 0,
             mesh: createSchoolAvatar({
@@ -295,7 +297,7 @@ export default function SpaceIndex({
         }
 
         function checkFps(b) {
-            return alwaysFpsRef.current || campus.isFpsRoom(b);
+            return alwaysFpsRef.current || Boolean(localActor.bikeId) || campus.isFpsRoom(b);
         }
 
         function pushUiSnapshot() {
@@ -326,7 +328,7 @@ export default function SpaceIndex({
 
             const curSeatObj = localActor.seatId ? campus.seats.find((s) => s.id === localActor.seatId) : null;
             const isTeacherSeat = Boolean(curSeatObj?.isTeacherSeat);
-            const sig = `${rm}|${isTeacherRoom ? 1 : 0}|${inFps ? 1 : 0}|${localActor.seatId ?? ''}|${isTeacherSeat ? 1 : 0}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}`;
+            const sig = `${rm}|${isTeacherRoom ? 1 : 0}|${inFps ? 1 : 0}|${localActor.seatId ?? ''}|${isTeacherSeat ? 1 : 0}|${localActor.bikeId ?? ''}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}`;
             if (sig === lastUiSnapRef.current) return;
             lastUiSnapRef.current = sig;
 
@@ -337,6 +339,7 @@ export default function SpaceIndex({
                 inFps,
                 seatId: localActor.seatId,
                 isTeacherSeat,
+                bikeId: localActor.bikeId,
                 micOn: localActor.micOn,
                 micAllowed: localActor.micAllowed,
                 handRaised: localActor.handRaised,
@@ -438,6 +441,50 @@ export default function SpaceIndex({
                 pushUiSnapshot();
             },
             toggleSit: toggleSitNearest,
+            toggleBike(targetBikeId = null) {
+                if (isSeatLockedByLearning()) return;
+                if (localActor.bikeId) {
+                    const activeBike = campus.bikes?.find((b) => b.id === localActor.bikeId);
+                    if (activeBike) {
+                        activeBike.x = localActor.x;
+                        activeBike.z = localActor.z;
+                        activeBike.rotY = localActor.rotY;
+                    }
+                    localActor.bikeId = null;
+                    pushUiSnapshot();
+                    return;
+                }
+                const bikes = campus.bikes || [];
+                let chosen = targetBikeId ? bikes.find((b) => b.id === targetBikeId) : null;
+                if (!chosen) {
+                    let best = Infinity;
+                    bikes.forEach((b) => {
+                        const d = Math.hypot(localActor.x - b.x, localActor.z - b.z);
+                        if (d < 12 && d < best) {
+                            best = d;
+                            chosen = b;
+                        }
+                    });
+                }
+                if (!chosen) {
+                    setNotice('🚲 Dekati sepeda di Lapangan Basket untuk menaiki');
+                    setTimeout(() => setNotice(null), 2000);
+                    return;
+                }
+                standUpLocal();
+                localActor.pendingSeatId = null;
+                localActor.targetX = null;
+                localActor.targetZ = null;
+                localActor.x = chosen.x;
+                localActor.z = chosen.z;
+                localActor.rotY = chosen.rotY;
+                localActor.fpsYaw = chosen.rotY;
+                localActor.fpsPitch = -0.08;
+                localActor.bikeId = chosen.id;
+                pushUiSnapshot();
+                setNotice('🚲 Mode Sepeda (POV FPS aktif)');
+                setTimeout(() => setNotice(null), 2000);
+            },
             sitAtTeacherDesk() {
                 if (!isGuruOrAdmin) return;
                 if (localActor.seatId) {
@@ -589,6 +636,7 @@ export default function SpaceIndex({
                 campus.trophyMesh,
                 ...(campus.whiteboardMeshes || []),
                 ...(campus.basketMeshes || []),
+                ...(campus.bikeMeshes || []),
                 ...(campus.badgeMeshes || []),
             ].filter(Boolean);
             if (interactiveTargets.length > 0) {
@@ -596,6 +644,10 @@ export default function SpaceIndex({
                 if (interactiveHits.length > 0) {
                     let obj = interactiveHits[0].object;
                     while (obj) {
+                        if (obj.userData?.bikeId) {
+                            apiRef.current.toggleBike?.(obj.userData.bikeId);
+                            return;
+                        }
                         if (obj === campus.madingMesh) {
                             setMadingModalOpen(true);
                             return;
@@ -840,7 +892,7 @@ export default function SpaceIndex({
             if (keys['d'] || keys['arrowright']) dx += 1;
 
             let moving = false;
-            const baseSpeed = (inFps ? 7.5 : 11.5) * dt;
+            const baseSpeed = (localActor.bikeId ? 16.5 : (inFps ? 7.5 : 11.5)) * dt;
 
             if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
                 if (!isSeatLockedByLearning()) {
@@ -920,7 +972,17 @@ export default function SpaceIndex({
             const h = container.clientHeight;
 
             if (inFps) {
-                const eyeY = baseY + (localActor.seatId ? 0.98 : 1.32);
+                if (localActor.bikeId) {
+                    const activeBike = campus.bikes?.find((b) => b.id === localActor.bikeId);
+                    if (activeBike) {
+                        activeBike.x = localActor.x;
+                        activeBike.z = localActor.z;
+                        activeBike.rotY = localActor.fpsYaw;
+                        activeBike.mesh.position.set(localActor.x, localActor.y, localActor.z);
+                        activeBike.mesh.rotation.y = localActor.fpsYaw;
+                    }
+                }
+                const eyeY = baseY + (localActor.seatId ? 0.98 : (localActor.bikeId ? 1.48 : 1.32));
                 desiredCamPos.set(localActor.x, eyeY, localActor.z);
                 camera.position.lerp(desiredCamPos, 0.24);
 
@@ -1911,6 +1973,18 @@ export default function SpaceIndex({
                                     className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-300 bg-orange-50 text-base text-orange-900 cursor-pointer"
                                 >
                                     🏀
+                                </button>
+                            )}
+                            {(uiState.room === 'lapangan' || uiState.bikeId) && (
+                                <button
+                                    type="button"
+                                    onClick={() => apiRef.current.toggleBike?.()}
+                                    title={uiState.bikeId ? 'Turun dari Sepeda' : 'Naik Sepeda'}
+                                    className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
+                                        uiState.bikeId ? 'border-emerald-500 bg-emerald-600 text-white' : 'border-zinc-200 bg-white text-zinc-900'
+                                    }`}
+                                >
+                                    🚲
                                 </button>
                             )}
                             <button

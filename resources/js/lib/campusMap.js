@@ -572,6 +572,52 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     scene.add(basketballMesh);
     basketMeshes.push(basketballMesh);
 
+    // 4 Sepeda di tepi Lapangan Basket SATRIA
+    const bikeMatDark = new THREE.MeshStandardMaterial({ color: '#18181B', roughness: 0.7 });
+    const bikeMatMetal = new THREE.MeshStandardMaterial({ color: '#CBD5E1', metalness: 0.5, roughness: 0.3 });
+    function createBicycleMesh(frameColor) {
+        const g = new THREE.Group();
+        const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.4 });
+        const wheelGeo = new THREE.TorusGeometry(0.32, 0.05, 8, 18);
+        const wFront = new THREE.Mesh(wheelGeo, bikeMatDark);
+        wFront.rotation.y = Math.PI / 2;
+        wFront.position.set(0, 0.32, 0.55);
+        const wRear = wFront.clone();
+        wRear.position.z = -0.55;
+
+        const barMain = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.05), frameMat);
+        barMain.position.set(0, 0.66, 0);
+        const seatPost = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.55, 8), bikeMatMetal);
+        seatPost.position.set(0, 0.62, -0.25);
+        const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.3), bikeMatDark);
+        saddle.position.set(0, 0.9, -0.27);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.65, 8), bikeMatMetal);
+        stem.position.set(0, 0.72, 0.45);
+        const handleBar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.06), bikeMatDark);
+        handleBar.position.set(0, 1.04, 0.45);
+
+        g.add(wFront, wRear, barMain, seatPost, saddle, stem, handleBar);
+        return g;
+    }
+
+    const bikes = [];
+    const bikeMeshes = [];
+    [
+        { x: -38.5, z: 13.8, color: '#DC2626' },
+        { x: -35.5, z: 13.8, color: '#2563EB' },
+        { x: -32.5, z: 13.8, color: '#16A34A' },
+        { x: -29.5, z: 13.8, color: '#F59E0B' },
+    ].forEach((spec, idx) => {
+        const mesh = createBicycleMesh(spec.color);
+        mesh.position.set(spec.x, 0, spec.z);
+        mesh.rotation.y = Math.PI;
+        const bikeId = idx + 1;
+        mesh.userData = { bikeId };
+        scene.add(mesh);
+        bikeMeshes.push(mesh);
+        bikes.push({ id: bikeId, mesh, x: spec.x, z: spec.z, rotY: Math.PI });
+    });
+
     const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 6.2, 8), new THREE.MeshStandardMaterial({ color: '#E2E8F0', metalness: 0.5 }));
     flagPole.position.set(-14, 3.1, 7);
     const flagRed = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.04), new THREE.MeshStandardMaterial({ color: '#DC2626' }));
@@ -1033,6 +1079,8 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         whiteboardMeshes,
         teacherChairMeshes,
         basketMeshes,
+        bikes,
+        bikeMeshes,
         badgeMeshes,
         throwBasketball3D,
         updateBadgeMeshes,
