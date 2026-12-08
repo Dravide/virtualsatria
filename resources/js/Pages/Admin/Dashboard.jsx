@@ -1,5 +1,6 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
+    Award,
     Building2,
     DoorClosed,
     DoorOpen,
@@ -24,7 +25,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 
-export default function Dashboard({ stats, rooms, users, trophies = [], madingPosts = [] }) {
+export default function Dashboard({ stats, rooms, users, trophies = [], madingPosts = [], satriaBadges = [] }) {
     const { auth, flash } = usePage().props;
     const [activeMenu, setActiveMenu] = useState('overview'); // 'overview' | 'rooms' | 'users' | 'import' | 'trophies' | 'mading'
     const [showCreateUser, setShowCreateUser] = useState(false);
@@ -61,6 +62,20 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
     const madingForm = useForm({
         title: '',
         content: '',
+    });
+
+    const badgeForm = useForm({
+        slug: '',
+        title: '',
+        location_name: '',
+        x: '0',
+        z: '0',
+        question: '',
+        option_a: '',
+        option_b: '',
+        option_c: '',
+        option_d: '',
+        correct_option: 'a',
     });
 
     function handleCreateUser(e) {
@@ -135,6 +150,7 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
         { id: 'import', label: 'Import Excel', icon: FileSpreadsheet },
         { id: 'trophies', label: 'Piala PASSUS', icon: Trophy, badge: trophies.length },
         { id: 'mading', label: 'Mading Digital', icon: Newspaper, badge: madingPosts.length },
+        { id: 'badges', label: 'Lencana SATRIA', icon: Award, badge: satriaBadges.length },
     ];
 
     return (
@@ -789,6 +805,135 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                         </CardHeader>
                                         <CardContent>
                                             <p className="text-xs leading-relaxed text-zinc-700">{post.content}</p>
+                                        </CardContent>
+                                    </Card>
+                                ))}
+                                </div>
+                        </div>
+                    )}
+
+                    {/* TAB 7: LENCANA SATRIA */}
+                    {activeMenu === 'badges' && (
+                        <div className="space-y-4">
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="text-base">Tambah Lencana &amp; Soal Kuis 3D</CardTitle>
+                                    <CardDescription>
+                                        Siswa harus menjawab soal dengan benar di peta 3D untuk mengklaim lencana.
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            badgeForm.post('/admin/badges', { onSuccess: () => badgeForm.reset() });
+                                        }}
+                                        className="grid gap-3 sm:grid-cols-2"
+                                    >
+                                        <Input
+                                            placeholder="Slug unik (cth: kantin)"
+                                            value={badgeForm.data.slug}
+                                            onChange={(e) => badgeForm.setData('slug', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Nama Lencana (cth: Lencana Kejujuran)"
+                                            value={badgeForm.data.title}
+                                            onChange={(e) => badgeForm.setData('title', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Lokasi (cth: Kantin Sekolah)"
+                                            value={badgeForm.data.location_name}
+                                            onChange={(e) => badgeForm.setData('location_name', e.target.value)}
+                                            required
+                                        />
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <Input
+                                                type="number"
+                                                step="0.5"
+                                                placeholder="Koordinat X"
+                                                value={badgeForm.data.x}
+                                                onChange={(e) => badgeForm.setData('x', e.target.value)}
+                                                required
+                                            />
+                                            <Input
+                                                type="number"
+                                                step="0.5"
+                                                placeholder="Koordinat Z"
+                                                value={badgeForm.data.z}
+                                                onChange={(e) => badgeForm.setData('z', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                        <Input
+                                            className="sm:col-span-2"
+                                            placeholder="Pertanyaan Kuis..."
+                                            value={badgeForm.data.question}
+                                            onChange={(e) => badgeForm.setData('question', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Opsi A"
+                                            value={badgeForm.data.option_a}
+                                            onChange={(e) => badgeForm.setData('option_a', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Opsi B"
+                                            value={badgeForm.data.option_b}
+                                            onChange={(e) => badgeForm.setData('option_b', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Opsi C"
+                                            value={badgeForm.data.option_c}
+                                            onChange={(e) => badgeForm.setData('option_c', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Opsi D"
+                                            value={badgeForm.data.option_d}
+                                            onChange={(e) => badgeForm.setData('option_d', e.target.value)}
+                                            required
+                                        />
+                                        <select
+                                            value={badgeForm.data.correct_option}
+                                            onChange={(e) => badgeForm.setData('correct_option', e.target.value)}
+                                            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium"
+                                        >
+                                            <option value="a">Jawaban Benar: A</option>
+                                            <option value="b">Jawaban Benar: B</option>
+                                            <option value="c">Jawaban Benar: C</option>
+                                            <option value="d">Jawaban Benar: D</option>
+                                        </select>
+                                        <Button type="submit" disabled={badgeForm.processing}>
+                                            <Plus className="h-3.5 w-3.5" />
+                                            Simpan Lencana
+                                        </Button>
+                                    </form>
+                                </CardContent>
+                            </Card>
+
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                {satriaBadges.map((b) => (
+                                    <Card key={b.id}>
+                                        <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                                            <div>
+                                                <CardTitle className="text-sm">🏅 {b.title}</CardTitle>
+                                                <CardDescription className="text-xs">
+                                                    {b.location_name} (X:{b.x}, Z:{b.z})
+                                                </CardDescription>
+                                            </div>
+                                            <Button variant="ghost" size="icon" onClick={() => router.delete(`/admin/badges/${b.id}`)}>
+                                                <Trash2 className="h-4 w-4 text-red-600" />
+                                            </Button>
+                                        </CardHeader>
+                                        <CardContent className="space-y-1 text-xs text-zinc-700">
+                                            <p className="font-semibold">{b.question}</p>
+                                            <p className="text-zinc-500">
+                                                A: {b.option_a} • B: {b.option_b} • C: {b.option_c} • D: {b.option_d} (Benar: {b.correct_option.toUpperCase()})
+                                            </p>
                                         </CardContent>
                                     </Card>
                                 ))}

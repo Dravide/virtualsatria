@@ -90,7 +90,7 @@ function createGrassTexture() {
     return tex;
 }
 
-export function buildCampusMap(scene, labelsLayer) {
+export function buildCampusMap(scene, labelsLayer, badges = []) {
     const pavingTex = createPavingTexture();
     const grassTex = createGrassTexture();
 
@@ -456,6 +456,7 @@ export function buildCampusMap(scene, labelsLayer) {
     courtBorder.position.set(-34, 0.01, 7);
     scene.add(courtBorder);
 
+    const basketMeshes = [];
     [-46.2, -21.8].forEach((hx) => {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 8), new THREE.MeshStandardMaterial({ color: '#334155' }));
         pole.position.set(hx, 1.6, 7);
@@ -465,7 +466,17 @@ export function buildCampusMap(scene, labelsLayer) {
         hoop.rotation.x = Math.PI / 2;
         hoop.position.set(hx + (hx < -34 ? 0.65 : -0.65), 2.75, 7);
         scene.add(pole, board, hoop);
+        basketMeshes.push(board, hoop);
     });
+
+    const basketballMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 16, 12),
+        new THREE.MeshStandardMaterial({ color: '#EA580C', roughness: 0.45 })
+    );
+    basketballMesh.position.set(-34, 0.24, 7);
+    basketballMesh.castShadow = true;
+    scene.add(basketballMesh);
+    basketMeshes.push(basketballMesh);
 
     const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 6.2, 8), new THREE.MeshStandardMaterial({ color: '#E2E8F0', metalness: 0.5 }));
     flagPole.position.set(-14, 3.1, 7);
@@ -750,6 +761,68 @@ export function buildCampusMap(scene, labelsLayer) {
         mCtx.fill();
     }
 
+    // 3D Lencana SATRIA Pickups
+    const badgeMeshes = [];
+    badges.forEach((b) => {
+        const group = new THREE.Group();
+        group.position.set(Number(b.x) || 0, 0, Number(b.z) || 0);
+        group.userData = { badgeId: b.id };
+
+        const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.55, 0.05, 8, 24),
+            new THREE.MeshStandardMaterial({ color: '#F59E0B', emissive: '#D97706', emissiveIntensity: 0.35 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.06;
+
+        const gem = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.42, 0),
+            new THREE.MeshStandardMaterial({
+                color: '#FACC15',
+                emissive: '#F59E0B',
+                emissiveIntensity: 0.45,
+                metalness: 0.3,
+                roughness: 0.25,
+            })
+        );
+        gem.position.y = 1.35;
+        gem.castShadow = true;
+
+        group.add(ring, gem);
+        group.userData.gem = gem;
+        group.userData.ring = ring;
+        scene.add(group);
+        badgeMeshes.push(group);
+    });
+
+    function updateBadgeMeshes(claimedIds = []) {
+        const claimedSet = new Set(claimedIds);
+        badgeMeshes.forEach((group) => {
+            const isClaimed = claimedSet.has(group.userData.badgeId);
+            const gem = group.userData.gem;
+            const ring = group.userData.ring;
+            if (gem?.material) {
+                gem.material.color.set(isClaimed ? '#34D399' : '#FACC15');
+                gem.material.emissive.set(isClaimed ? '#059669' : '#F59E0B');
+            }
+            if (ring?.material) {
+                ring.material.color.set(isClaimed ? '#10B981' : '#F59E0B');
+                ring.material.emissive.set(isClaimed ? '#059669' : '#D97706');
+            }
+        });
+    }
+
+    function animateCampusProps(nowMs) {
+        const t = nowMs * 0.0025;
+        badgeMeshes.forEach((group, idx) => {
+            const gem = group.userData.gem;
+            if (gem) {
+                gem.rotation.y = t + idx * 0.8;
+                gem.position.y = 1.35 + Math.sin(t * 1.4 + idx) * 0.14;
+            }
+        });
+    }
+
     return {
         buildings,
         seats,
@@ -757,6 +830,10 @@ export function buildCampusMap(scene, labelsLayer) {
         madingMesh,
         trophyMesh: trophyShelf,
         whiteboardMeshes,
+        basketMeshes,
+        badgeMeshes,
+        updateBadgeMeshes,
+        animateCampusProps,
         groundMeshes: [upperGround, lowerGround, gatePath],
         getBuildingAt,
         getRoomSlugAt,

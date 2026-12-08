@@ -20,6 +20,10 @@ export default function SpaceIndex({
     trophies = [],
     madingPosts = [],
     activeSummon: initialSummon = null,
+    satriaBadges = [],
+    claimedBadgeIds: initialClaimedBadgeIds = [],
+    badgeLeaderboard: initialBadgeLeaderboard = [],
+    basketLeaderboard: initialBasketLeaderboard = [],
     sfuConfigured,
     clientToken,
 }) {
@@ -59,6 +63,22 @@ export default function SpaceIndex({
     const [savingWhiteboard, setSavingWhiteboard] = useState(false);
     const [activeSummon, setActiveSummon] = useState(initialSummon);
     const [dismissedSummonId, setDismissedSummonId] = useState(null);
+    const [claimedBadgeIds, setClaimedBadgeIds] = useState(initialClaimedBadgeIds);
+    const [badgeLeaderboard, setBadgeLeaderboard] = useState(initialBadgeLeaderboard);
+    const [basketLeaderboard, setBasketLeaderboard] = useState(initialBasketLeaderboard);
+    const [activeBadgeModal, setActiveBadgeModal] = useState(null);
+    const [badgeAnswer, setBadgeAnswer] = useState(null);
+    const [badgeFeedback, setBadgeFeedback] = useState(null);
+    const [submittingBadge, setSubmittingBadge] = useState(false);
+    const [badgeProgressOpen, setBadgeProgressOpen] = useState(false);
+    const [basketModalOpen, setBasketModalOpen] = useState(false);
+    const [basketPlaying, setBasketPlaying] = useState(false);
+    const [basketTimeLeft, setBasketTimeLeft] = useState(30);
+    const [basketScore, setBasketScore] = useState(0);
+    const [basketMeter, setBasketMeter] = useState(50);
+    const [basketShotMsg, setBasketShotMsg] = useState('Tekan TEMBAK saat jarum di zona hijau!');
+    const basketDirRef = useRef(1);
+    const basketScoreRef = useRef(0);
     const chatInputRef = useRef(null);
 
     const [uiState, setUiState] = useState({
@@ -159,7 +179,8 @@ export default function SpaceIndex({
         sun.position.set(30, 55, 35);
         scene.add(sun);
 
-        const campus = buildCampusMap(scene, labelsLayer);
+        const campus = buildCampusMap(scene, labelsLayer, satriaBadges);
+        campus.updateBadgeMeshes?.(initialClaimedBadgeIds);
         setBuildingsList(campus.buildings);
 
         function createLabelWrap(isMe) {
@@ -389,6 +410,9 @@ export default function SpaceIndex({
                 localActor.color = color;
                 updateSchoolAvatarAppearance(localActor.mesh, { accessory, accentColor: color });
             },
+            updateClaimedBadges(ids) {
+                campus.updateBadgeMeshes?.(ids);
+            },
             onAlwaysFpsChange(enabled) {
                 if (enabled) {
                     localActor.fpsYaw = localActor.rotY;
@@ -487,7 +511,13 @@ export default function SpaceIndex({
             pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
             raycaster.setFromCamera(pointer, camera);
 
-            const interactiveTargets = [campus.madingMesh, campus.trophyMesh, ...(campus.whiteboardMeshes || [])].filter(Boolean);
+            const interactiveTargets = [
+                campus.madingMesh,
+                campus.trophyMesh,
+                ...(campus.whiteboardMeshes || []),
+                ...(campus.basketMeshes || []),
+                ...(campus.badgeMeshes || []),
+            ].filter(Boolean);
             if (interactiveTargets.length > 0) {
                 const interactiveHits = raycaster.intersectObjects(interactiveTargets, true);
                 if (interactiveHits.length > 0) {
@@ -500,6 +530,19 @@ export default function SpaceIndex({
                         if (obj === campus.trophyMesh) {
                             setTrophyModalOpen(true);
                             return;
+                        }
+                        if ((campus.basketMeshes || []).includes(obj)) {
+                            setBasketModalOpen(true);
+                            return;
+                        }
+                        if (obj.userData?.badgeId) {
+                            const found = satriaBadges.find((b) => b.id === obj.userData.badgeId);
+                            if (found) {
+                                setBadgeAnswer(null);
+                                setBadgeFeedback(null);
+                                setActiveBadgeModal(found);
+                                return;
+                            }
                         }
                         if (obj.userData?.roomSlug) {
                             const slug = obj.userData.roomSlug;
@@ -915,6 +958,7 @@ export default function SpaceIndex({
                 }
             });
 
+            campus.animateCampusProps?.(nowMs);
             campus.drawMinimap(mCtx, localActor.x, localActor.z, participantsRef.current, meUser.id);
             renderer.render(scene, camera);
         }
@@ -1066,6 +1110,105 @@ export default function SpaceIndex({
             setActiveSummon(data.summon || null);
             setNotice(`📢 Panggilan ke ${uiState.roomName} terkirim`);
             setTimeout(() => setNotice(null), 2500);
+        }
+    }
+
+    async function handleClaimBadge(e) {
+        e.preventDefault();
+        if (!activeBadgeModal || !badgeAnswer) return;
+        setSubmittingBadge(true);
+        setBadgeFeedback(null);
+        try {
+            const res = await fetch(`/space/badges/${activeBadgeModal.id}/claim`, {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ answer: badgeAnswer }),
+            });
+            const data = await res.json();
+            if (res.ok && data.correct) {
+                const nextIds = data.claimed_badge_ids || [];
+                setClaimedBadgeIds(nextIds);
+                setBadgeLeaderboard(data.badge_leaderboard || []);
+                apiRef.current.updateClaimedBadges?.(nextIds);
+                setBadgeFeedback({ ok: true, text: `🎉 Benar! Kamu mendapatkan ${activeBadgeModal.title} (+${activeBadgeModal.points} poin)!` });
+                setNotice(`🏅 Lencana didapat (${nextIds.length}/${satriaBadges.length})`);
+                setTimeout(() => setNotice(null), 2600);
+            } else {
+                setBadgeFeedback({ ok: false, text: data.message || 'Jawaban belum tepat, coba lagi!' });
+            }
+        } finally {
+            setSubmittingBadge(false);
+        }
+    }
+
+    useEffect(() => {
+        if (!basketPlaying) return undefined;
+        const meterTimer = setInterval(() => {
+            setBasketMeter((prev) => {
+                let next = prev + basketDirRef.current * 4.5;
+                if (next >= 100) {
+                    next = 100;
+                    basketDirRef.current = -1;
+                } else if (next <= 0) {
+                    next = 0;
+                    basketDirRef.current = 1;
+                }
+                return next;
+            });
+        }, 28);
+        const countdownTimer = setInterval(() => {
+            setBasketTimeLeft((prev) => {
+                if (prev <= 1) {
+                    setBasketPlaying(false);
+                    const finalScore = basketScoreRef.current;
+                    fetch('/space/games/basket', {
+                        method: 'POST',
+                        headers: csrfHeaders(),
+                        body: JSON.stringify({ score: finalScore }),
+                    })
+                        .then((r) => (r.ok ? r.json() : null))
+                        .then((data) => {
+                            if (data?.basket_leaderboard) setBasketLeaderboard(data.basket_leaderboard);
+                        })
+                        .catch(() => {});
+                    setBasketShotMsg(`⏱️ Waktu habis! Skor akhir: ${finalScore}`);
+                    return 0;
+                }
+                return prev - 1;
+            });
+        }, 1000);
+        return () => {
+            clearInterval(meterTimer);
+            clearInterval(countdownTimer);
+        };
+    }, [basketPlaying]);
+
+    function startBasketGame() {
+        basketScoreRef.current = 0;
+        basketDirRef.current = 1;
+        setBasketScore(0);
+        setBasketTimeLeft(30);
+        setBasketMeter(20);
+        setBasketShotMsg('Tekan TEMBAK saat jarum di zona hijau!');
+        setBasketPlaying(true);
+    }
+
+    function shootBasket() {
+        if (!basketPlaying) return;
+        const dist = Math.abs(basketMeter - 50);
+        let pts = 0;
+        if (dist <= 8) {
+            pts = 3;
+            setBasketShotMsg('🔥 SWISH! +3 Poin!');
+        } else if (dist <= 20) {
+            pts = 2;
+            setBasketShotMsg('🏀 Masuk Ring! +2 Poin');
+        } else {
+            setBasketShotMsg('😅 Meleset! Arahkan lebih dekat ke tengah');
+        }
+        if (pts > 0) {
+            basketScoreRef.current += pts;
+            setBasketScore(basketScoreRef.current);
         }
     }
 
@@ -1508,6 +1651,24 @@ export default function SpaceIndex({
                             )}
                             <button
                                 type="button"
+                                onClick={() => setBadgeProgressOpen(true)}
+                                title={`Lencana SATRIA (${claimedBadgeIds.length}/${satriaBadges.length})`}
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 text-base text-amber-900 cursor-pointer"
+                            >
+                                🏅
+                            </button>
+                            {uiState.room === 'lapangan' && (
+                                <button
+                                    type="button"
+                                    onClick={() => setBasketModalOpen(true)}
+                                    title="Mini-Game Basket"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-300 bg-orange-50 text-base text-orange-900 cursor-pointer"
+                                >
+                                    🏀
+                                </button>
+                            )}
+                            <button
+                                type="button"
                                 onClick={() => setAlwaysFps((v) => !v)}
                                 title="Mode FPS Dari Awal"
                                 className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border text-base cursor-pointer ${
@@ -1633,6 +1794,22 @@ export default function SpaceIndex({
                                 >
                                     🏆 Piala
                                 </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setBadgeProgressOpen(true)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 cursor-pointer hover:bg-amber-100"
+                                >
+                                    🏅 Lencana ({claimedBadgeIds.length}/{satriaBadges.length})
+                                </button>
+                                {uiState.room === 'lapangan' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setBasketModalOpen(true)}
+                                        className="inline-flex items-center justify-center rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-900 cursor-pointer hover:bg-orange-100"
+                                    >
+                                        🏀 Mini-Game Basket
+                                    </button>
+                                )}
                                 {currentRoomHasDoor && (
                                     <button
                                         type="button"
@@ -1912,6 +2089,224 @@ export default function SpaceIndex({
                                 {roomsState?.[whiteboardRoomSlug]?.whiteboard_content || 'Papan tulis masih kosong.'}
                             </div>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* Kuis & Klaim Lencana SATRIA Modal */}
+            {activeBadgeModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <form onSubmit={handleClaimBadge} className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-2 flex items-center justify-between">
+                            <div>
+                                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-600">
+                                    📍 {activeBadgeModal.location_name}
+                                </div>
+                                <h2 className="text-base font-bold text-zinc-900">🏅 {activeBadgeModal.title}</h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setActiveBadgeModal(null)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        {claimedBadgeIds.includes(activeBadgeModal.id) ? (
+                            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center text-xs font-semibold text-emerald-900">
+                                ✅ Lencana ini sudah kamu dapatkan! (+{activeBadgeModal.points} poin)
+                            </div>
+                        ) : (
+                            <>
+                                <p className="mb-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm font-semibold text-zinc-900">
+                                    {activeBadgeModal.question}
+                                </p>
+                                <div className="mb-3 space-y-2">
+                                    {[
+                                        { key: 'a', label: activeBadgeModal.option_a },
+                                        { key: 'b', label: activeBadgeModal.option_b },
+                                        { key: 'c', label: activeBadgeModal.option_c },
+                                        { key: 'd', label: activeBadgeModal.option_d },
+                                    ].map((opt) => (
+                                        <button
+                                            key={opt.key}
+                                            type="button"
+                                            onClick={() => setBadgeAnswer(opt.key)}
+                                            className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold cursor-pointer ${
+                                                badgeAnswer === opt.key
+                                                    ? 'border-zinc-900 bg-zinc-900 text-white'
+                                                    : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+                                            }`}
+                                        >
+                                            <span className="uppercase">{opt.key}.</span>
+                                            <span>{opt.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {badgeFeedback && (
+                                    <p
+                                        className={`mb-3 rounded-xl p-2.5 text-xs font-semibold ${
+                                            badgeFeedback.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'
+                                        }`}
+                                    >
+                                        {badgeFeedback.text}
+                                    </p>
+                                )}
+
+                                <button
+                                    type="submit"
+                                    disabled={!badgeAnswer || submittingBadge}
+                                    className="w-full rounded-xl bg-amber-500 py-2.5 text-xs font-bold text-zinc-950 cursor-pointer hover:bg-amber-400 disabled:opacity-50"
+                                >
+                                    {submittingBadge ? 'Memeriksa...' : 'Jawab & Klaim Lencana'}
+                                </button>
+                            </>
+                        )}
+                    </form>
+                </div>
+            )}
+
+            {/* Progress & Leaderboard Lencana SATRIA Modal */}
+            {badgeProgressOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">
+                                🏅 Berburu Lencana SATRIA ({claimedBadgeIds.length}/{satriaBadges.length})
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setBadgeProgressOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+
+                        <p className="mb-3 text-xs text-zinc-600">
+                            Cari &amp; klik permata emas 3D di berbagai sudut sekolah, lalu jawab soal kuisnya untuk mengumpulkan semua lencana!
+                        </p>
+
+                        <div className="mb-4 grid max-h-48 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
+                            {satriaBadges.map((b) => {
+                                const done = claimedBadgeIds.includes(b.id);
+                                return (
+                                    <div
+                                        key={b.id}
+                                        className={`rounded-xl border p-2.5 text-xs ${
+                                            done ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-zinc-200 bg-zinc-50 text-zinc-800'
+                                        }`}
+                                    >
+                                        <div className="font-bold">
+                                            {done ? '✅' : '🔒'} {b.title}
+                                        </div>
+                                        <div className="text-[11px] opacity-80">📍 {b.location_name}</div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                            <div className="mb-1.5 text-xs font-bold text-amber-950">🏆 Papan Peringkat Penjelajah</div>
+                            {badgeLeaderboard.length === 0 ? (
+                                <p className="text-[11px] text-zinc-600">Belum ada yang mengklaim lencana.</p>
+                            ) : (
+                                <div className="space-y-1 text-xs">
+                                    {badgeLeaderboard.map((row, idx) => (
+                                        <div key={row.user_id} className="flex items-center justify-between">
+                                            <span className="font-semibold">
+                                                #{idx + 1} {row.name}
+                                            </span>
+                                            <span className="font-mono text-[11px] font-bold text-amber-900">
+                                                {row.badge_count} lencana ({row.total_points} pts)
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Mini-Game Basket Modal */}
+            {basketModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">🏀 Mini-Game Basket SATRIA</h2>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setBasketPlaying(false);
+                                    setBasketModalOpen(false);
+                                }}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+
+                        <div className="mb-3 flex items-center justify-between rounded-xl bg-zinc-900 px-4 py-2.5 text-white">
+                            <div>
+                                <div className="text-[10px] uppercase tracking-wider text-zinc-400">Skor</div>
+                                <div className="text-xl font-black text-amber-400">{basketScore}</div>
+                            </div>
+                            <div className="text-right">
+                                <div className="text-[10px] uppercase tracking-wider text-zinc-400">Waktu</div>
+                                <div className="text-xl font-black">{basketTimeLeft}d</div>
+                            </div>
+                        </div>
+
+                        <p className="mb-3 text-center text-xs font-semibold text-zinc-800">{basketShotMsg}</p>
+
+                        {/* Power / Aim Meter */}
+                        <div className="relative mb-4 h-7 w-full overflow-hidden rounded-full border border-zinc-300 bg-zinc-100">
+                            <div className="absolute inset-y-0 left-[30%] w-[40%] bg-amber-200/80" />
+                            <div className="absolute inset-y-0 left-[42%] w-[16%] bg-emerald-400" />
+                            <div
+                                className="absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-full bg-zinc-950 shadow"
+                                style={{ left: `${basketMeter}%` }}
+                            />
+                        </div>
+
+                        {basketPlaying ? (
+                            <button
+                                type="button"
+                                onClick={shootBasket}
+                                className="mb-4 w-full rounded-xl bg-orange-600 py-3 text-sm font-black text-white shadow-md cursor-pointer active:scale-95 hover:bg-orange-500"
+                            >
+                                🏀 TEMBAK!
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={startBasketGame}
+                                className="mb-4 w-full rounded-xl bg-zinc-900 py-3 text-sm font-bold text-white cursor-pointer hover:bg-zinc-800"
+                            >
+                                {basketTimeLeft === 0 ? '🔄 Main Lagi (30 Detik)' : '▶️ Mulai Main (30 Detik)'}
+                            </button>
+                        )}
+
+                        <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3">
+                            <div className="mb-1.5 text-xs font-bold text-orange-950">🏆 Top Skor Lapangan SATRIA</div>
+                            {basketLeaderboard.length === 0 ? (
+                                <p className="text-[11px] text-zinc-600">Belum ada skor tercatat. Jadilah yang pertama!</p>
+                            ) : (
+                                <div className="space-y-1 text-xs">
+                                    {basketLeaderboard.map((row, idx) => (
+                                        <div key={row.user_id} className="flex items-center justify-between">
+                                            <span className="font-semibold">
+                                                #{idx + 1} {row.name}
+                                            </span>
+                                            <span className="font-mono text-[11px] font-bold text-orange-900">{row.best_score} pts</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             )}

@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\MadingPost;
 use App\Models\Room;
+use App\Models\SatriaBadge;
 use App\Models\SpacePresence;
 use App\Models\Trophy;
 use App\Models\User;
@@ -71,6 +72,7 @@ class DashboardController extends Controller
             'users' => $users,
             'trophies' => Trophy::query()->orderByDesc('year')->orderByDesc('id')->get(),
             'madingPosts' => MadingPost::query()->orderByDesc('id')->get(),
+            'satriaBadges' => SatriaBadge::query()->orderBy('id')->get(),
         ]);
     }
 
@@ -212,5 +214,36 @@ class DashboardController extends Controller
         $madingPost->delete();
 
         return back()->with('success', 'Pengumuman Mading dihapus.');
+    }
+
+    public function storeBadge(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'slug' => ['required', 'string', 'max:50', 'alpha_dash', 'unique:satria_badges,slug'],
+            'title' => ['required', 'string', 'max:120'],
+            'location_name' => ['required', 'string', 'max:120'],
+            'x' => ['required', 'numeric', 'between:-60,60'],
+            'z' => ['required', 'numeric', 'between:-60,70'],
+            'question' => ['required', 'string', 'max:500'],
+            'option_a' => ['required', 'string', 'max:180'],
+            'option_b' => ['required', 'string', 'max:180'],
+            'option_c' => ['required', 'string', 'max:180'],
+            'option_d' => ['required', 'string', 'max:180'],
+            'correct_option' => ['required', 'string', 'in:a,b,c,d'],
+        ]);
+
+        SatriaBadge::query()->create([
+            ...$validated,
+            'points' => 100,
+        ]);
+
+        return back()->with('success', 'Lencana SATRIA berhasil ditambahkan.');
+    }
+
+    public function destroyBadge(SatriaBadge $satriaBadge): RedirectResponse
+    {
+        $satriaBadge->delete();
+
+        return back()->with('success', 'Lencana SATRIA dihapus.');
     }
 }

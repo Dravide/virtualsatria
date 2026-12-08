@@ -40,6 +40,8 @@ Route::middleware(['auth', 'role:admin'])
         Route::delete('/trophies/{trophy}', [DashboardController::class, 'destroyTrophy'])->name('trophies.destroy');
         Route::post('/mading', [DashboardController::class, 'storeMading'])->name('mading.store');
         Route::delete('/mading/{madingPost}', [DashboardController::class, 'destroyMading'])->name('mading.destroy');
+        Route::post('/badges', [DashboardController::class, 'storeBadge'])->name('badges.store');
+        Route::delete('/badges/{satriaBadge}', [DashboardController::class, 'destroyBadge'])->name('badges.destroy');
     });
 
 Route::middleware(['auth', 'role:admin,guru,siswa'])->group(function () {
@@ -48,6 +50,8 @@ Route::middleware(['auth', 'role:admin,guru,siswa'])->group(function () {
     Route::post('/space/chat', [SpaceController::class, 'sendChat'])->name('space.chat');
     Route::post('/space/avatar', [SpaceController::class, 'updateAvatar'])->name('space.avatar');
     Route::post('/space/summon', [SpaceController::class, 'summon'])->name('space.summon');
+    Route::post('/space/badges/{satriaBadge}/claim', [SpaceController::class, 'claimBadge'])->name('space.badges.claim');
+    Route::post('/space/games/basket', [SpaceController::class, 'submitBasketScore'])->name('space.games.basket');
     Route::post('/space/rooms/{room:slug}/whiteboard', [SpaceController::class, 'updateWhiteboard'])->name('space.rooms.whiteboard');
     Route::post('/space/rooms/{room:slug}/toggle-door', [SpaceController::class, 'toggleDoor'])->name('space.rooms.toggle-door');
     Route::post('/space/students/{user}/toggle-mic', [SpaceController::class, 'toggleStudentMic'])->name('space.students.toggle-mic');

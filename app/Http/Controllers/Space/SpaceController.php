@@ -4,14 +4,18 @@ namespace App\Http\Controllers\Space;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\BadgeClaim;
+use App\Models\GameScore;
 use App\Models\MadingPost;
 use App\Models\Room;
+use App\Models\SatriaBadge;
 use App\Models\SpacePresence;
 use App\Models\Trophy;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -45,6 +49,16 @@ class SpaceController extends Controller
             'trophies' => Trophy::query()->orderByDesc('year')->orderByDesc('id')->get(),
             'madingPosts' => MadingPost::query()->where('is_published', true)->orderByDesc('id')->get(),
             'activeSummon' => Cache::get('space_summon'),
+            'satriaBadges' => SatriaBadge::query()
+                ->orderBy('id')
+                ->get(['id', 'slug', 'title', 'location_name', 'x', 'z', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'points']),
+            'claimedBadgeIds' => BadgeClaim::query()
+                ->where('user_id', $user->id)
+                ->pluck('satria_badge_id')
+                ->values()
+                ->all(),
+            'badgeLeaderboard' => $this->serializeBadgeLeaderboard(),
+            'basketLeaderboard' => $this->serializeBasketLeaderboard(),
         ]);
     }
 
@@ -298,6 +312,109 @@ class SpaceController extends Controller
                 'sfu_track_name' => $p->sfu_track_name,
             ])
             ->values()
+            ->all();
+    }
+
+    public function claimBadge(Request $request, SatriaBadge $satriaBadge): JsonResponse
+    {
+        $validated = $request->validate([
+            'answer' => ['required', 'string', 'in:a,b,c,d'],
+        ]);
+
+        if ($validated['answer'] !== $satriaBadge->correct_option) {
+            return response()->json([
+                'correct' => false,
+                'message' => 'Jawaban belum tepat, coba periksa lagi!',
+            ], 422);
+        }
+
+        $userId = $request->user()->id;
+
+        BadgeClaim::query()->firstOrCreate(
+            [
+                'user_id' => $userId,
+                'satria_badge_id' => $satriaBadge->id,
+            ],
+            [
+                'claimed_at' => now(),
+            ]
+        );
+
+        return response()->json([
+            'correct' => true,
+            'claimed_badge_ids' => BadgeClaim::query()
+                ->where('user_id', $userId)
+                ->pluck('satria_badge_id')
+                ->values()
+                ->all(),
+            'badge_leaderboard' => $this->serializeBadgeLeaderboard(),
+        ]);
+    }
+
+    public function submitBasketScore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'score' => ['required', 'integer', 'min:0', 'max:500'],
+        ]);
+
+        GameScore::query()->create([
+            'user_id' => $request->user()->id,
+            'game' => 'basket',
+            'score' => $validated['score'],
+        ]);
+
+        return response()->json([
+            'score' => $validated['score'],
+            'basket_leaderboard' => $this->serializeBasketLeaderboard(),
+        ]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function serializeBadgeLeaderboard(): array
+    {
+        return BadgeClaim::query()
+            ->join('users', 'badge_claims.user_id', '=', 'users.id')
+            ->join('satria_badges', 'badge_claims.satria_badge_id', '=', 'satria_badges.id')
+            ->select(
+                'users.id as user_id',
+                'users.name',
+                DB::raw('COUNT(badge_claims.id) as badge_count'),
+                DB::raw('SUM(satria_badges.points) as total_points')
+            )
+            ->groupBy('users.id', 'users.name')
+            ->orderByDesc('total_points')
+            ->orderByDesc('badge_count')
+            ->limit(5)
+            ->get()
+            ->map(fn ($row): array => [
+                'user_id' => (int) $row->user_id,
+                'name' => $row->name,
+                'badge_count' => (int) $row->badge_count,
+                'total_points' => (int) $row->total_points,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function serializeBasketLeaderboard(): array
+    {
+        return GameScore::query()
+            ->join('users', 'game_scores.user_id', '=', 'users.id')
+            ->where('game_scores.game', 'basket')
+            ->select('users.id as user_id', 'users.name', DB::raw('MAX(game_scores.score) as best_score'))
+            ->groupBy('users.id', 'users.name')
+            ->orderByDesc('best_score')
+            ->limit(5)
+            ->get()
+            ->map(fn ($row): array => [
+                'user_id' => (int) $row->user_id,
+                'name' => $row->name,
+                'best_score' => (int) $row->best_score,
+            ])
             ->all();
     }
 }

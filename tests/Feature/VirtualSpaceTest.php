@@ -343,3 +343,61 @@ it('supports avatar customization, whiteboard updates, teacher summon, emoji rea
         'emoji_reaction' => '👏',
     ]);
 });
+
+it('requires correct quiz answer to claim satria badge and records basketball mini-game scores', function (): void {
+    $admin = User::factory()->admin()->create();
+    $siswa = User::factory()->siswa()->create();
+
+    $this->actingAs($admin)
+        ->post('/admin/badges', [
+            'slug' => 'kantin-uji',
+            'title' => 'Lencana Kejujuran',
+            'location_name' => 'Kantin',
+            'x' => 10,
+            'z' => 10,
+            'question' => 'Ibukota Jawa Barat adalah?',
+            'option_a' => 'Bandung',
+            'option_b' => 'Semarang',
+            'option_c' => 'Surabaya',
+            'option_d' => 'Serang',
+            'correct_option' => 'a',
+        ])
+        ->assertRedirect();
+
+    $badge = \App\Models\SatriaBadge::query()->where('slug', 'kantin-uji')->firstOrFail();
+
+    // Wrong answer rejected
+    $this->actingAs($siswa)
+        ->postJson("/space/badges/{$badge->id}/claim", ['answer' => 'b'])
+        ->assertStatus(422)
+        ->assertJson(['correct' => false]);
+
+    $this->assertDatabaseMissing('badge_claims', [
+        'user_id' => $siswa->id,
+        'satria_badge_id' => $badge->id,
+    ]);
+
+    // Correct answer claims badge
+    $this->actingAs($siswa)
+        ->postJson("/space/badges/{$badge->id}/claim", ['answer' => 'a'])
+        ->assertOk()
+        ->assertJson(['correct' => true]);
+
+    $this->assertDatabaseHas('badge_claims', [
+        'user_id' => $siswa->id,
+        'satria_badge_id' => $badge->id,
+    ]);
+
+    // Submit basketball mini-game score
+    $this->actingAs($siswa)
+        ->postJson('/space/games/basket', ['score' => 24])
+        ->assertOk()
+        ->assertJsonPath('score', 24)
+        ->assertJsonPath('basket_leaderboard.0.best_score', 24);
+
+    $this->assertDatabaseHas('game_scores', [
+        'user_id' => $siswa->id,
+        'game' => 'basket',
+        'score' => 24,
+    ]);
+});
