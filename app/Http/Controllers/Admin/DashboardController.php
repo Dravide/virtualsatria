@@ -6,6 +6,7 @@ use App\Enums\Gender;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\MadingPost;
+use App\Models\PassusPhoto;
 use App\Models\Room;
 use App\Models\SatriaBadge;
 use App\Models\SpacePresence;
@@ -15,6 +16,7 @@ use App\Services\UserSpreadsheetImporter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -71,6 +73,7 @@ class DashboardController extends Controller
             'rooms' => $rooms,
             'users' => $users,
             'trophies' => Trophy::query()->orderByDesc('year')->orderByDesc('id')->get(),
+            'passusPhotos' => PassusPhoto::query()->orderByDesc('id')->get(),
             'madingPosts' => MadingPost::query()->orderByDesc('id')->get(),
             'satriaBadges' => SatriaBadge::query()->orderBy('id')->get(),
         ]);
@@ -228,6 +231,37 @@ class DashboardController extends Controller
         $trophy->delete();
 
         return back()->with('success', 'Data piala berhasil dihapus.');
+    }
+
+    public function storePassusPhoto(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:120'],
+            'caption' => ['nullable', 'string', 'max:255'],
+            'photo' => ['required', 'image', 'max:5120'],
+        ]);
+
+        $path = $validated['photo']->store('passus-photos', 'public');
+
+        PassusPhoto::query()->create([
+            'title' => $validated['title'],
+            'caption' => $validated['caption'] ?? null,
+            'image_url' => '/storage/'.ltrim($path, '/'),
+        ]);
+
+        return back()->with('success', 'Foto gantungan Ruang PASSUS berhasil diunggah.');
+    }
+
+    public function destroyPassusPhoto(PassusPhoto $passusPhoto): RedirectResponse
+    {
+        if (str_starts_with($passusPhoto->image_url, '/storage/')) {
+            $relPath = substr($passusPhoto->image_url, strlen('/storage/'));
+            Storage::disk('public')->delete($relPath);
+        }
+
+        $passusPhoto->delete();
+
+        return back()->with('success', 'Foto PASSUS berhasil dihapus.');
     }
 
     public function storeMading(Request $request): RedirectResponse

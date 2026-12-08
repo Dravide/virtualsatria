@@ -40,6 +40,8 @@ Route::middleware(['auth', 'role:admin'])
         Route::post('/rooms/bulk-lock', [DashboardController::class, 'bulkRoomLock'])->name('rooms.bulk-lock');
         Route::post('/trophies', [DashboardController::class, 'storeTrophy'])->name('trophies.store');
         Route::delete('/trophies/{trophy}', [DashboardController::class, 'destroyTrophy'])->name('trophies.destroy');
+        Route::post('/passus-photos', [DashboardController::class, 'storePassusPhoto'])->name('passus-photos.store');
+        Route::delete('/passus-photos/{passusPhoto}', [DashboardController::class, 'destroyPassusPhoto'])->name('passus-photos.destroy');
         Route::post('/mading', [DashboardController::class, 'storeMading'])->name('mading.store');
         Route::delete('/mading/{madingPost}', [DashboardController::class, 'destroyMading'])->name('mading.destroy');
         Route::post('/badges', [DashboardController::class, 'storeBadge'])->name('badges.store');

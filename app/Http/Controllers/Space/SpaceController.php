@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BadgeClaim;
 use App\Models\GameScore;
 use App\Models\MadingPost;
+use App\Models\PassusPhoto;
 use App\Models\Room;
 use App\Models\SatriaBadge;
 use App\Models\SpacePresence;
@@ -48,6 +49,7 @@ class SpaceController extends Controller
             'sfuConfigured' => filled(config('services.cloudflare_realtime.app_id')),
             'clientToken' => $clientToken,
             'trophies' => Trophy::query()->orderByDesc('year')->orderByDesc('id')->get(),
+            'passusPhotos' => PassusPhoto::query()->orderByDesc('id')->get(),
             'madingPosts' => MadingPost::query()->where('is_published', true)->orderByDesc('id')->get(),
             'activeSummon' => Cache::get('space_summon'),
             'satriaBadges' => SatriaBadge::query()

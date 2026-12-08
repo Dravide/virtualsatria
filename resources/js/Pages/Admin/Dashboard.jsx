@@ -25,7 +25,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 
-export default function Dashboard({ stats, rooms, users, trophies = [], madingPosts = [], satriaBadges = [] }) {
+export default function Dashboard({ stats, rooms, users, trophies = [], passusPhotos = [], madingPosts = [], satriaBadges = [] }) {
     const { auth, flash } = usePage().props;
     const [activeMenu, setActiveMenu] = useState('overview'); // 'overview' | 'rooms' | 'users' | 'import' | 'trophies' | 'mading'
     const [showCreateUser, setShowCreateUser] = useState(false);
@@ -57,6 +57,12 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
         level: 'Kabupaten Cianjur',
         year: 2025,
         description: '',
+    });
+
+    const passusPhotoForm = useForm({
+        title: '',
+        caption: '',
+        photo: null,
     });
 
     const madingForm = useForm({
@@ -781,6 +787,76 @@ export default function Dashboard({ stats, rooms, users, trophies = [], madingPo
                                             ))}
                                         </TableBody>
                                     </Table>
+                                </CardContent>
+                            </Card>
+
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="text-base">Gantungan Foto Ruang PASSUS ({passusPhotos.length}/6 slot dinding)</CardTitle>
+                                    <CardDescription>
+                                        Foto yang diunggah tampil sebagai bingkai foto gantung di dinding kiri &amp; kanan Ruang PASSUS 3D.
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent className="space-y-4">
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            passusPhotoForm.post('/admin/passus-photos', {
+                                                forceFormData: true,
+                                                onSuccess: () => passusPhotoForm.reset(),
+                                            });
+                                        }}
+                                        className="grid gap-3 sm:grid-cols-4"
+                                    >
+                                        <Input
+                                            placeholder="Judul foto (misal: Juara LKBB 2025)"
+                                            value={passusPhotoForm.data.title}
+                                            onChange={(e) => passusPhotoForm.setData('title', e.target.value)}
+                                            required
+                                        />
+                                        <Input
+                                            placeholder="Keterangan singkat (opsional)"
+                                            value={passusPhotoForm.data.caption}
+                                            onChange={(e) => passusPhotoForm.setData('caption', e.target.value)}
+                                        />
+                                        <Input
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={(e) => passusPhotoForm.setData('photo', e.target.files?.[0] || null)}
+                                            required
+                                        />
+                                        <Button type="submit" disabled={passusPhotoForm.processing}>
+                                            <Upload className="h-3.5 w-3.5" />
+                                            {passusPhotoForm.processing ? 'Mengunggah...' : 'Upload Foto'}
+                                        </Button>
+                                    </form>
+
+                                    {passusPhotos.length > 0 && (
+                                        <div className="grid gap-3 sm:grid-cols-3">
+                                            {passusPhotos.map((p) => (
+                                                <div key={p.id} className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
+                                                    <img
+                                                        src={p.image_url}
+                                                        alt={p.title}
+                                                        className="h-36 w-full object-cover"
+                                                    />
+                                                    <div className="flex items-start justify-between gap-2 p-2.5">
+                                                        <div>
+                                                            <div className="text-xs font-semibold text-zinc-900">{p.title}</div>
+                                                            {p.caption && <div className="text-[11px] text-zinc-500">{p.caption}</div>}
+                                                        </div>
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            onClick={() => router.delete(`/admin/passus-photos/${p.id}`)}
+                                                        >
+                                                            <Trash2 className="h-4 w-4 text-red-600" />
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
                         </div>

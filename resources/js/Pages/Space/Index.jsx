@@ -18,6 +18,7 @@ export default function SpaceIndex({
     rooms: initialRooms,
     participants: initialParticipants,
     trophies = [],
+    passusPhotos = [],
     madingPosts = [],
     activeSummon: initialSummon = null,
     satriaBadges = [],
@@ -58,6 +59,7 @@ export default function SpaceIndex({
     const [savingAvatar, setSavingAvatar] = useState(false);
     const [madingModalOpen, setMadingModalOpen] = useState(false);
     const [trophyModalOpen, setTrophyModalOpen] = useState(false);
+    const [passusPhotoModalOpen, setPassusPhotoModalOpen] = useState(false);
     const [whiteboardRoomSlug, setWhiteboardRoomSlug] = useState(null);
     const [whiteboardDraft, setWhiteboardDraft] = useState('');
     const [savingWhiteboard, setSavingWhiteboard] = useState(false);
@@ -214,7 +216,7 @@ export default function SpaceIndex({
         sun.position.set(30, 55, 35);
         scene.add(sun);
 
-        const campus = buildCampusMap(scene, labelsLayer, satriaBadges);
+        const campus = buildCampusMap(scene, labelsLayer, satriaBadges, passusPhotos);
         campus.updateBadgeMeshes?.(initialClaimedBadgeIds);
         setBuildingsList(campus.buildings);
 
@@ -648,6 +650,7 @@ export default function SpaceIndex({
             const interactiveTargets = [
                 campus.madingMesh,
                 campus.trophyMesh,
+                ...(campus.passusPhotoMeshes || []),
                 ...(campus.whiteboardMeshes || []),
                 ...(campus.basketMeshes || []),
                 ...(campus.bikeMeshes || []),
@@ -658,6 +661,10 @@ export default function SpaceIndex({
                 if (interactiveHits.length > 0) {
                     let obj = interactiveHits[0].object;
                     while (obj) {
+                        if (obj.userData?.passusPhotoIndex !== undefined) {
+                            setPassusPhotoModalOpen(true);
+                            return;
+                        }
                         if (obj.userData?.bikeId) {
                             apiRef.current.toggleBike?.(obj.userData.bikeId);
                             return;
@@ -1983,14 +1990,24 @@ export default function SpaceIndex({
                                 </button>
                             )}
                             {uiState.room === 'ruang-passus' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setTrophyModalOpen(true)}
-                                    title="Piala PASSUS"
-                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-base text-zinc-900 cursor-pointer"
-                                >
-                                    🏆
-                                </button>
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => setTrophyModalOpen(true)}
+                                        title="Piala PASSUS"
+                                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-base text-zinc-900 cursor-pointer"
+                                    >
+                                        🏆
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setPassusPhotoModalOpen(true)}
+                                        title="Galeri Foto PASSUS"
+                                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-base text-zinc-900 cursor-pointer"
+                                    >
+                                        🖼️
+                                    </button>
+                                </>
                             )}
                             <button
                                 type="button"
@@ -2178,6 +2195,13 @@ export default function SpaceIndex({
                                 </button>
                                 <button
                                     type="button"
+                                    onClick={() => setPassusPhotoModalOpen(true)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
+                                >
+                                    🖼️ Foto PASSUS
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={() => setBadgeProgressOpen(true)}
                                     className="inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 cursor-pointer hover:bg-amber-100"
                                 >
@@ -2311,6 +2335,43 @@ export default function SpaceIndex({
                                         <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-zinc-700">{post.content}</p>
                                     </div>
                                 ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Galeri Foto Ruang PASSUS Modal */}
+            {passusPhotoModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">🖼️ Galeri Gantungan Foto PASSUS</h2>
+                            <button
+                                type="button"
+                                onClick={() => setPassusPhotoModalOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+                        <div className="max-h-96 overflow-y-auto pr-1">
+                            {passusPhotos.length === 0 ? (
+                                <p className="py-8 text-center text-xs text-zinc-500">
+                                    Belum ada foto diunggah. Admin dapat mengunggah foto pada tab Piala PASSUS di Dashboard Admin.
+                                </p>
+                            ) : (
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    {passusPhotos.map((p) => (
+                                        <div key={p.id} className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50">
+                                            <img src={p.image_url} alt={p.title} className="h-44 w-full object-cover" />
+                                            <div className="p-2.5">
+                                                <div className="text-xs font-bold text-zinc-900">{p.title}</div>
+                                                {p.caption && <p className="mt-0.5 text-[11px] text-zinc-600">{p.caption}</p>}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
                             )}
                         </div>
                     </div>

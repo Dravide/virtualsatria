@@ -90,7 +90,7 @@ function createGrassTexture() {
     return tex;
 }
 
-export function buildCampusMap(scene, labelsLayer, badges = []) {
+export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = []) {
     const pavingTex = createPavingTexture();
     const grassTex = createGrassTexture();
 
@@ -492,13 +492,18 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     addRoom({ slug: 'ruang-kepsek', name: 'Kepsek & Meeting', x: 16, z: -12, w: 14, d: 7, door: 'south', type: 'facility', floorColor: '#FFE4E6' });
     addRoom({ slug: 'ruang-passus', name: 'Ruang PASSUS', x: 31, z: -12, w: 8, d: 7, door: 'south', type: 'passus', floorColor: '#FEF3C7' });
 
-    // Trophies inside Ruang PASSUS
+    // Trophies inside Ruang PASSUS (Rak 2 tingkat dengan 20 piala)
     const trophyShelf = new THREE.Mesh(
         new THREE.BoxGeometry(6.4, 0.75, 0.9),
         new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.7 })
     );
     trophyShelf.position.set(31, 0.375, -14.7);
-    scene.add(trophyShelf);
+    const trophyRiser = new THREE.Mesh(
+        new THREE.BoxGeometry(6.2, 0.35, 0.42),
+        new THREE.MeshStandardMaterial({ color: '#92400E', roughness: 0.7 })
+    );
+    trophyRiser.position.set(31, 0.925, -14.94);
+    scene.add(trophyShelf, trophyRiser);
     wallColliders.push({ minX: 27.8, maxX: 34.2, minZ: -15.2, maxZ: -14.1 });
 
     // Mading Digital 3D di Halaman (dekat Lapangan SATRIA & Gapura)
@@ -518,18 +523,66 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     const goldMat = new THREE.MeshStandardMaterial({ color: '#F59E0B', metalness: 0.45, roughness: 0.25 });
     const silverMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', metalness: 0.5, roughness: 0.25 });
     const baseMat = new THREE.MeshStandardMaterial({ color: '#18181B', roughness: 0.6 });
-    [1.05, 1.45, 1.25, 1.65, 1.35, 1.75, 1.3, 1.55, 1.15].forEach((th, idx) => {
-        const tx = 28.4 + idx * 0.65;
-        const tz = -14.7;
-        const ped = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.25, 0.32), baseMat);
-        ped.position.set(tx, 0.875, tz);
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, th * 0.6, 10), idx % 2 === 0 ? goldMat : silverMat);
-        stem.position.set(tx, 1.0 + th * 0.3, tz);
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.08, th * 0.38, 12), idx % 2 === 0 ? goldMat : silverMat);
-        cup.position.set(tx, 1.0 + th * 0.75, tz);
-        const topOrb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), goldMat);
-        topOrb.position.set(tx, 1.0 + th * 0.98, tz);
+    const addTrophyCup = (tx, baseY, tz, th, isGold) => {
+        const ped = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, 0.3), baseMat);
+        ped.position.set(tx, baseY + 0.11, tz);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.09, th * 0.58, 10), isGold ? goldMat : silverMat);
+        stem.position.set(tx, baseY + 0.22 + th * 0.29, tz);
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.075, th * 0.38, 12), isGold ? goldMat : silverMat);
+        cup.position.set(tx, baseY + 0.22 + th * 0.72, tz);
+        const topOrb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), goldMat);
+        topOrb.position.set(tx, baseY + 0.22 + th * 0.94, tz);
         scene.add(ped, stem, cup, topOrb);
+    };
+    // Baris depan (11 piala)
+    [0.95, 1.25, 1.05, 1.35, 1.15, 1.45, 1.1, 1.3, 1.0, 1.25, 0.95].forEach((th, idx) => {
+        addTrophyCup(28.25 + idx * 0.55, 0.75, -14.48, th, idx % 2 === 0);
+    });
+    // Baris belakang atas (9 piala)
+    [1.15, 1.4, 1.2, 1.55, 1.65, 1.5, 1.25, 1.4, 1.1].forEach((th, idx) => {
+        addTrophyCup(28.55 + idx * 0.61, 1.1, -14.94, th, idx % 2 === 1);
+    });
+
+    // Gantungan Foto PASSUS di dinding kiri & kanan Ruang PASSUS
+    const passusPhotoMeshes = [];
+    const texLoader = new THREE.TextureLoader();
+    const frameWoodMat = new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.65 });
+    const wireMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.5 });
+    const frameSlots = [
+        { x: 27.26, z: -13.6, rotY: Math.PI / 2 },
+        { x: 27.26, z: -11.8, rotY: Math.PI / 2 },
+        { x: 27.26, z: -10.0, rotY: Math.PI / 2 },
+        { x: 34.74, z: -13.6, rotY: -Math.PI / 2 },
+        { x: 34.74, z: -11.8, rotY: -Math.PI / 2 },
+        { x: 34.74, z: -10.0, rotY: -Math.PI / 2 },
+    ];
+    frameSlots.forEach((slot, idx) => {
+        const photoItem = passusPhotos[idx] || null;
+        const g = new THREE.Group();
+        g.position.set(slot.x, 1.62, slot.z);
+        g.rotation.y = slot.rotY;
+
+        const wire = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.32, 0.03), wireMat);
+        wire.position.set(0, 0.62, 0);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.96, 0.06), frameWoodMat);
+
+        let artMat;
+        if (photoItem?.image_url) {
+            const imgTex = texLoader.load(photoItem.image_url);
+            artMat = new THREE.MeshStandardMaterial({ map: imgTex, roughness: 0.5 });
+        } else {
+            artMat = new THREE.MeshStandardMaterial({
+                map: makeSignTexture(photoItem?.title || `GALERI PASSUS #${idx + 1}`, '#F8FAFC', '#021A54'),
+                roughness: 0.6,
+            });
+        }
+        const art = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.78), artMat);
+        art.position.z = 0.036;
+        art.userData = { passusPhotoIndex: idx };
+
+        g.add(wire, frame, art);
+        scene.add(g);
+        passusPhotoMeshes.push(art);
     });
 
     addRoom({ slug: 'kelas-8k', name: 'Kelas 8-K', x: 40, z: -12, w: 10, d: 7, door: 'south', type: 'kelas', floorColor: '#ECFDF5' });
@@ -1076,6 +1129,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         chairInst,
         madingMesh,
         trophyMesh: trophyShelf,
+        passusPhotoMeshes,
         whiteboardMeshes,
         teacherChairMeshes,
         basketMeshes,
