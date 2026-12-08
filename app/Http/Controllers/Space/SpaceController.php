@@ -330,7 +330,7 @@ class SpaceController extends Controller
         $path = $file->store("learning-slides/{$room->slug}", 'public');
 
         return response()->json([
-            'url' => Storage::disk('public')->url($path),
+            'url' => '/storage/' . ltrim($path, '/'),
             'filename' => $file->getClientOriginalName(),
             'ext' => strtolower($file->getClientOriginalExtension()),
         ]);

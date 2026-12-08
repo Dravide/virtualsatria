@@ -105,6 +105,7 @@ export default function SpaceIndex({
         isTeacherRoom: false,
         inFps: false,
         seatId: null,
+        isTeacherSeat: false,
         micOn: true,
         micAllowed: isGuruOrAdmin,
         handRaised: false,
@@ -323,7 +324,9 @@ export default function SpaceIndex({
                 }
             }
 
-            const sig = `${rm}|${isTeacherRoom ? 1 : 0}|${inFps ? 1 : 0}|${localActor.seatId ?? ''}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}`;
+            const curSeatObj = localActor.seatId ? campus.seats.find((s) => s.id === localActor.seatId) : null;
+            const isTeacherSeat = Boolean(curSeatObj?.isTeacherSeat);
+            const sig = `${rm}|${isTeacherRoom ? 1 : 0}|${inFps ? 1 : 0}|${localActor.seatId ?? ''}|${isTeacherSeat ? 1 : 0}|${localActor.micOn ? 1 : 0}|${localActor.micAllowed ? 1 : 0}|${localActor.handRaised ? 1 : 0}`;
             if (sig === lastUiSnapRef.current) return;
             lastUiSnapRef.current = sig;
 
@@ -333,6 +336,7 @@ export default function SpaceIndex({
                 isTeacherRoom,
                 inFps,
                 seatId: localActor.seatId,
+                isTeacherSeat,
                 micOn: localActor.micOn,
                 micAllowed: localActor.micAllowed,
                 handRaised: localActor.handRaised,
@@ -380,6 +384,7 @@ export default function SpaceIndex({
             let nearest = null;
             let best = Infinity;
             campus.seats.forEach((s) => {
+                if (isSiswa && s.isTeacherSeat) return;
                 if (!occupied.has(s.id) && Math.abs((s.y || 0) - localActor.y) < 1.5) {
                     const d = Math.hypot(localActor.x - s.x, localActor.z - s.z);
                     if (d < 8 && d < best) {
@@ -433,6 +438,24 @@ export default function SpaceIndex({
                 pushUiSnapshot();
             },
             toggleSit: toggleSitNearest,
+            sitAtTeacherDesk() {
+                if (!isGuruOrAdmin) return;
+                if (localActor.seatId) {
+                    standUpLocal();
+                    localActor.z += 0.65;
+                    pushUiSnapshot();
+                    return;
+                }
+                const rm = campus.getRoomSlugAt(localActor.x, localActor.z, localActor.y);
+                const occupied = new Set(participantsRef.current.map((p) => p.seat_id).filter(Boolean));
+                const seat = campus.seats.find((s) => s.isTeacherSeat && s.room === rm && !occupied.has(s.id));
+                if (seat) {
+                    sitAtSeat(seat);
+                } else {
+                    setNotice('🪑 Tidak ada meja guru kosong di ruangan ini');
+                    setTimeout(() => setNotice(null), 2000);
+                }
+            },
             showLocalChat(text) {
                 localActor.chatMessage = text;
                 localActor.chatExpiresAt = Date.now() + 10000;
@@ -609,9 +632,29 @@ export default function SpaceIndex({
                 return;
             }
 
+            const teacherChairHits = raycaster.intersectObjects(campus.teacherChairMeshes || []);
+            if (teacherChairHits.length > 0) {
+                const seatId = teacherChairHits[0].object?.userData?.seatId;
+                const seat = campus.seats.find((s) => s.id === seatId);
+                if (isSiswa) {
+                    setNotice('🪑 Kursi khusus Guru');
+                    setTimeout(() => setNotice(null), 1600);
+                    return;
+                }
+                const occupied = seat && participantsRef.current.some((p) => p.user_id !== meUser.id && p.seat_id === seat.id);
+                if (seat && !occupied) {
+                    standUpLocal();
+                    localActor.targetX = seat.x;
+                    localActor.targetZ = seat.z;
+                    localActor.pendingSeatId = seat.id;
+                    return;
+                }
+            }
+
             const chairHits = raycaster.intersectObject(campus.chairInst);
             if (chairHits.length > 0 && chairHits[0].instanceId !== undefined) {
-                const seat = campus.seats[chairHits[0].instanceId];
+                const studentSeats = campus.seats.filter((s) => !s.isTeacherSeat);
+                const seat = studentSeats[chairHits[0].instanceId];
                 const occupied = seat && participantsRef.current.some((p) => p.user_id !== meUser.id && p.seat_id === seat.id);
                 if (seat && !occupied) {
                     standUpLocal();
@@ -1980,6 +2023,19 @@ export default function SpaceIndex({
                                 {currentRoomHasDoor && (
                                     <button
                                         type="button"
+                                        onClick={() => apiRef.current.sitAtTeacherDesk?.()}
+                                        className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                            uiState.isTeacherSeat
+                                                ? 'border-blue-300 bg-blue-50 text-blue-900'
+                                                : 'border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50'
+                                        }`}
+                                    >
+                                        {uiState.seatId ? '🪑 Berdiri' : '🪑 Duduk Meja Guru'}
+                                    </button>
+                                )}
+                                {currentRoomHasDoor && uiState.isTeacherSeat && (
+                                    <button
+                                        type="button"
                                         onClick={openLearningStudio}
                                         className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                                             isLearningActive
@@ -2598,8 +2654,9 @@ export default function SpaceIndex({
                         {currentRoomObj?.learning_mode_type === 'slide' && (
                             <div className="space-y-3">
                                 {currentRoomObj?.learning_payload?.slide_url && (() => {
-                                    const rawUrl = currentRoomObj.learning_payload.slide_url;
-                                    const absUrl = rawUrl.startsWith('http') ? rawUrl : `${window.location.origin}${rawUrl}`;
+                                    const storedUrl = currentRoomObj.learning_payload.slide_url;
+                                    const rawUrl = storedUrl.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, '');
+                                    const absUrl = rawUrl.startsWith('http') ? rawUrl : `${window.location.origin}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
                                     const isImage = /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(rawUrl);
                                     const isPpt = /\.(ppt|pptx)(\?.*)?$/i.test(rawUrl);
                                     const isPdf = /\.pdf(\?.*)?$/i.test(rawUrl);

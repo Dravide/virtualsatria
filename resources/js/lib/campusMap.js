@@ -160,6 +160,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
     const seats = [];
     const doors = {};
     const whiteboardMeshes = [];
+    const teacherChairMeshes = [];
     const classroomChairsToInstance = [];
     const classroomDesksToInstance = [];
     let nextSeatId = 1;
@@ -380,6 +381,25 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
             board.userData = { roomSlug: slug, roomName: name };
             scene.add(board);
             whiteboardMeshes.push(board);
+
+            // Meja & Kursi Guru di sudut kanan depan kelas
+            const tx = x + w / 2 - 1.35;
+            const tz = z - d / 2 + 1.25;
+            const teacherDesk = new THREE.Mesh(
+                new THREE.BoxGeometry(1.4, 0.72, 0.72),
+                new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.75 })
+            );
+            teacherDesk.position.set(tx, floorY + 0.36, tz);
+            const teacherSeatId = nextSeatId++;
+            const teacherChair = new THREE.Mesh(
+                new THREE.BoxGeometry(0.54, 0.4, 0.54),
+                new THREE.MeshStandardMaterial({ color: '#021A54', roughness: 0.55 })
+            );
+            teacherChair.position.set(tx, floorY + 0.2, tz - 0.53);
+            teacherChair.userData = { seatId: teacherSeatId, roomSlug: slug };
+            scene.add(teacherDesk, teacherChair);
+            teacherChairMeshes.push(teacherChair);
+            seats.push({ id: teacherSeatId, room: slug, x: tx, y: floorY, z: tz - 0.53, rotY: 0, isTeacherSeat: true });
 
             for (let r = 0; r < rows; r++) {
                 for (let c = 0; c < cols; c++) {
@@ -1011,6 +1031,7 @@ export function buildCampusMap(scene, labelsLayer, badges = []) {
         madingMesh,
         trophyMesh: trophyShelf,
         whiteboardMeshes,
+        teacherChairMeshes,
         basketMeshes,
         badgeMeshes,
         throwBasketball3D,
