@@ -556,3 +556,73 @@ it('handles stateless /api/space/pulse with velocity vectors, rooms_ver delta sk
         ->assertJsonPath('sessionId', 'sess-turn-1')
         ->assertJsonPath('iceServers.0.urls.0', 'turns:turn.cloudflare.com:5349?transport=tcp');
 });
+
+it('supports Cipanas weather/campfire environment, Pohon Harapan wishes, BK curhat privacy, and photo countdown', function (): void {
+    $guru = User::factory()->guru()->create();
+    $siswa = User::factory()->siswa()->create();
+
+    // Siswa cannot change environment or trigger photo session
+    $this->actingAs($siswa)
+        ->postJson('/space/environment', [
+            'time_mode' => 'malam',
+            'weather' => 'kabut',
+            'campfire' => true,
+        ])
+        ->assertForbidden();
+
+    $this->actingAs($siswa)
+        ->postJson('/space/photo-session')
+        ->assertForbidden();
+
+    // Guru sets Malam Api Unggun & triggers Foto Bersama countdown
+    $this->actingAs($guru)
+        ->postJson('/space/environment', [
+            'time_mode' => 'malam',
+            'weather' => 'kabut',
+            'campfire' => true,
+        ])
+        ->assertOk()
+        ->assertJsonPath('environment.campfire', true);
+
+    $this->actingAs($guru)
+        ->postJson('/space/photo-session')
+        ->assertOk()
+        ->assertJsonStructure(['photo_countdown' => ['id', 'by', 'trigger_at_ms']]);
+
+    // Siswa hangs a wish on Pohon Harapan and submits anonymous Curhat BK
+    $this->actingAs($siswa)
+        ->postJson('/space/wishes', [
+            'message' => 'Semoga masuk SMA Negeri favorit!',
+            'color' => '#10B981',
+        ])
+        ->assertOk();
+
+    $this->assertDatabaseHas('wishes', [
+        'user_id' => $siswa->id,
+        'message' => 'Semoga masuk SMA Negeri favorit!',
+    ]);
+
+    $this->actingAs($siswa)
+        ->postJson('/space/curhats', [
+            'subject' => 'Jadwal Belajar',
+            'message' => 'Butuh tips mengatur waktu belajar.',
+            'is_anonymous' => true,
+        ])
+        ->assertOk();
+
+    $this->assertDatabaseHas('curhats', [
+        'user_id' => $siswa->id,
+        'sender_name' => 'Siswa Anonim',
+        'is_anonymous' => true,
+    ]);
+
+    // Siswa cannot read other students' curhats; Guru can read them
+    $this->actingAs($siswa)
+        ->getJson('/space/curhats')
+        ->assertForbidden();
+
+    $this->actingAs($guru)
+        ->getJson('/space/curhats')
+        ->assertOk()
+        ->assertJsonFragment(['subject' => 'Jadwal Belajar']);
+});

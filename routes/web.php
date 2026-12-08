@@ -54,6 +54,11 @@ Route::middleware(['auth', 'role:admin,guru,siswa'])->group(function () {
     Route::post('/space/chat', [SpaceController::class, 'sendChat'])->name('space.chat');
     Route::post('/space/avatar', [SpaceController::class, 'updateAvatar'])->name('space.avatar');
     Route::post('/space/summon', [SpaceController::class, 'summon'])->name('space.summon');
+    Route::post('/space/environment', [SpaceController::class, 'updateEnvironment'])->name('space.environment');
+    Route::post('/space/wishes', [SpaceController::class, 'storeWish'])->name('space.wishes.store');
+    Route::get('/space/curhats', [SpaceController::class, 'listCurhats'])->name('space.curhats.index');
+    Route::post('/space/curhats', [SpaceController::class, 'storeCurhat'])->name('space.curhats.store');
+    Route::post('/space/photo-session', [SpaceController::class, 'triggerPhotoSession'])->name('space.photo-session');
     Route::post('/space/badges/{satriaBadge}/claim', [SpaceController::class, 'claimBadge'])->name('space.badges.claim');
     Route::post('/space/games/basket', [SpaceController::class, 'submitBasketScore'])->name('space.games.basket');
     Route::post('/space/rooms/{room:slug}/whiteboard', [SpaceController::class, 'updateWhiteboard'])->name('space.rooms.whiteboard');

@@ -61,6 +61,10 @@ export default function SpaceIndex({
     claimedBadgeIds: initialClaimedBadgeIds = [],
     badgeLeaderboard: initialBadgeLeaderboard = [],
     basketLeaderboard: initialBasketLeaderboard = [],
+    wishes: initialWishes = [],
+    curhats: initialCurhats = [],
+    environment: initialEnv = { time_mode: 'auto', weather: 'auto', campfire: false },
+    photoCountdown: initialPhotoCountdown = null,
     sfuConfigured,
     clientToken,
 }) {
@@ -133,6 +137,29 @@ export default function SpaceIndex({
     const [boardMinimized, setBoardMinimized] = useState(false);
     const [submittingQuizAnswer, setSubmittingQuizAnswer] = useState(false);
     const [quizAnswerResult, setQuizAnswerResult] = useState(null);
+    const [wishes, setWishes] = useState(initialWishes);
+    const [wishModalOpen, setWishModalOpen] = useState(false);
+    const [wishText, setWishText] = useState('');
+    const [wishColor, setWishColor] = useState('#F59E0B');
+    const [savingWish, setSavingWish] = useState(false);
+    const [curhats, setCurhats] = useState(initialCurhats);
+    const [curhatModalOpen, setCurhatModalOpen] = useState(false);
+    const [curhatSubject, setCurhatSubject] = useState('');
+    const [curhatMessage, setCurhatMessage] = useState('');
+    const [curhatAnon, setCurhatAnon] = useState(true);
+    const [savingCurhat, setSavingCurhat] = useState(false);
+    const [envState, setEnvState] = useState(initialEnv);
+    const [envModalOpen, setEnvModalOpen] = useState(false);
+    const [savingEnv, setSavingEnv] = useState(false);
+    const [droneMode, setDroneMode] = useState(false);
+    const [photoCountdown, setPhotoCountdown] = useState(initialPhotoCountdown);
+    const [photoSecondsLeft, setPhotoSecondsLeft] = useState(null);
+    const [photoFlash, setPhotoFlash] = useState(false);
+    const [capturedPhotoUrl, setCapturedPhotoUrl] = useState(null);
+    const droneModeRef = useRef(false);
+    const envRef = useRef(initialEnv);
+    const lastEnvSigRef = useRef(JSON.stringify(initialEnv));
+    const lastPhotoIdRef = useRef(initialPhotoCountdown?.id ?? null);
     const basketDirRef = useRef(1);
     const basketScoreRef = useRef(0);
     const chatInputRef = useRef(null);
@@ -252,7 +279,11 @@ export default function SpaceIndex({
         camera.position.set(-34, 20, 23);
 
         const isMobileDevice = container.clientWidth < 768;
-        const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
+        const renderer = new THREE.WebGLRenderer({
+            antialias: !isMobileDevice,
+            powerPreference: 'high-performance',
+            preserveDrawingBuffer: true,
+        });
         renderer.setSize(container.clientWidth, container.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileDevice ? 1.5 : 2));
         renderer.shadowMap.enabled = false;
@@ -260,7 +291,8 @@ export default function SpaceIndex({
         labelsLayer.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        scene.add(new THREE.AmbientLight(0xffffff, 0.94));
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.94);
+        scene.add(ambientLight);
         const sun = new THREE.DirectionalLight(0xffffff, 0.65);
         sun.position.set(30, 55, 35);
         scene.add(sun);
@@ -268,6 +300,57 @@ export default function SpaceIndex({
         const campus = buildCampusMap(scene, labelsLayer, satriaBadges, passusPhotos);
         campus.updateBadgeMeshes?.(initialClaimedBadgeIds);
         setBuildingsList(campus.buildings);
+
+        let lastAppliedEnvKey = '';
+        function applyCipanasEnvironment() {
+            const env = envRef.current || { time_mode: 'auto', weather: 'auto', campfire: false };
+            const wibHour = (new Date().getUTCHours() + 7) % 24;
+            let resolvedTime = env.time_mode;
+            if (resolvedTime === 'auto') {
+                if (wibHour >= 5 && wibHour < 9) resolvedTime = 'pagi';
+                else if (wibHour >= 9 && wibHour < 16) resolvedTime = 'siang';
+                else if (wibHour >= 16 && wibHour < 19) resolvedTime = 'sore';
+                else resolvedTime = 'malam';
+            }
+            const resolvedWeather = env.weather === 'auto'
+                ? (resolvedTime === 'pagi' ? 'kabut' : 'cerah')
+                : env.weather;
+
+            campus.campfireGroup.visible = Boolean(env.campfire);
+            const envKey = `${resolvedTime}|${resolvedWeather}|${env.campfire ? 1 : 0}`;
+            if (envKey === lastAppliedEnvKey) return;
+            lastAppliedEnvKey = envKey;
+
+            let skyHex = '#CBE4F9';
+            let ambInt = 0.94;
+            let sunInt = 0.65;
+            let sunHex = '#FFFFFF';
+            if (resolvedTime === 'pagi') {
+                skyHex = '#DBEAFE';
+                ambInt = 0.86;
+                sunInt = 0.58;
+                sunHex = '#FEF3C7';
+            } else if (resolvedTime === 'sore') {
+                skyHex = '#FDBA74';
+                ambInt = 0.8;
+                sunInt = 0.72;
+                sunHex = '#FB923C';
+            } else if (resolvedTime === 'malam') {
+                skyHex = '#0F172A';
+                ambInt = 0.42;
+                sunInt = 0.28;
+                sunHex = '#93C5FD';
+            }
+
+            scene.background = new THREE.Color(skyHex);
+            ambientLight.intensity = ambInt;
+            sun.intensity = sunInt;
+            sun.color.set(sunHex);
+            scene.fog = resolvedWeather === 'kabut'
+                ? new THREE.Fog(skyHex, 18, 72)
+                : new THREE.Fog(skyHex, 65, 165);
+        }
+        applyCipanasEnvironment();
 
         function createLabelWrap(isMe) {
             const wrap = document.createElement('div');
@@ -600,6 +683,44 @@ export default function SpaceIndex({
                 localActor.throwUntil = Date.now() + 480;
                 campus.throwBasketball3D?.(localActor.x, localActor.z, pts);
             },
+            setDroneEnabled(enabled) {
+                droneModeRef.current = enabled;
+                if (enabled) {
+                    droneState.x = localActor.x;
+                    droneState.y = Math.max(10, localActor.y + 10);
+                    droneState.z = localActor.z + 10;
+                    droneState.yaw = localActor.rotY;
+                    droneState.pitch = -0.32;
+                }
+            },
+            moveDroneAltitude(deltaY) {
+                droneState.y = Math.max(2.5, Math.min(44, droneState.y + deltaY));
+            },
+            captureFramedPhoto() {
+                renderer.render(scene, camera);
+                const rawDataUrl = renderer.domElement.toDataURL('image/png');
+                const img = new Image();
+                img.onload = () => {
+                    const out = document.createElement('canvas');
+                    out.width = img.width;
+                    out.height = img.height + 76;
+                    const ctx = out.getContext('2d');
+                    ctx.fillStyle = '#021A54';
+                    ctx.fillRect(0, 0, out.width, out.height);
+                    ctx.drawImage(img, 0, 0);
+                    ctx.fillStyle = '#F59E0B';
+                    ctx.fillRect(0, img.height, out.width, 4);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.font = 'bold 24px system-ui, sans-serif';
+                    ctx.fillText('SMP NEGERI 1 CIPANAS — VIRTUAL SATRIA', 24, img.height + 46);
+                    ctx.fillStyle = '#CBD5E1';
+                    ctx.font = '16px system-ui, sans-serif';
+                    const dateStr = new Date().toLocaleDateString('id-ID', { dateStyle: 'long' });
+                    ctx.fillText(dateStr, Math.max(24, out.width - 230), img.height + 46);
+                    setCapturedPhotoUrl(out.toDataURL('image/png'));
+                };
+                img.src = rawDataUrl;
+            },
             onAlwaysFpsChange(enabled) {
                 if (enabled) {
                     localActor.fpsYaw = localActor.rotY;
@@ -681,7 +802,10 @@ export default function SpaceIndex({
             lookLastY = e.clientY;
 
             const curB = campus.getBuildingAt(localActor.x, localActor.z);
-            if (checkFps(curB)) {
+            if (droneModeRef.current) {
+                droneState.yaw -= ddx * 0.0055;
+                droneState.pitch = Math.max(-1.1, Math.min(0.45, droneState.pitch - ddy * 0.004));
+            } else if (checkFps(curB)) {
                 localActor.fpsYaw -= ddx * 0.0055;
                 localActor.fpsPitch = Math.max(-0.55, Math.min(0.45, localActor.fpsPitch - ddy * 0.004));
                 localActor.rotY = localActor.fpsYaw;
@@ -701,6 +825,8 @@ export default function SpaceIndex({
             const interactiveTargets = [
                 campus.madingMesh,
                 campus.trophyMesh,
+                campus.curhatBoxMesh,
+                campus.wishingTreeMesh,
                 ...(campus.passusPhotoMeshes || []),
                 ...(campus.whiteboardMeshes || []),
                 ...(campus.basketMeshes || []),
@@ -712,6 +838,14 @@ export default function SpaceIndex({
                 if (interactiveHits.length > 0) {
                     let obj = interactiveHits[0].object;
                     while (obj) {
+                        if (obj === campus.curhatBoxMesh) {
+                            openCurhatModal();
+                            return;
+                        }
+                        if (obj === campus.wishingTreeMesh) {
+                            setWishModalOpen(true);
+                            return;
+                        }
                         if (obj.userData?.passusPhotoIndex !== undefined) {
                             setPassusPhotoModalOpen(true);
                             return;
@@ -914,6 +1048,18 @@ export default function SpaceIndex({
                         lastSummonIdRef.current = nextSummonId;
                         setActiveSummon(nextSummon);
                     }
+                    if (data?.environment) {
+                        const envSig = JSON.stringify(data.environment);
+                        if (envSig !== lastEnvSigRef.current) {
+                            lastEnvSigRef.current = envSig;
+                            envRef.current = data.environment;
+                            setEnvState(data.environment);
+                        }
+                    }
+                    if (data?.photo_countdown && data.photo_countdown.id !== lastPhotoIdRef.current) {
+                        lastPhotoIdRef.current = data.photo_countdown.id;
+                        setPhotoCountdown(data.photo_countdown);
+                    }
                     if (data?.rooms) {
                         roomsRef.current = data.rooms;
                         setRoomsState((prev) => {
@@ -966,6 +1112,7 @@ export default function SpaceIndex({
         let rafId = 0;
         let lastTime = performance.now();
         let lastMinimapAt = 0;
+        const droneState = { x: 5, y: 14, z: 16, yaw: 0, pitch: -0.32 };
         const proj = new THREE.Vector3();
         const desiredCamPos = new THREE.Vector3();
         const lookTarget = new THREE.Vector3();
@@ -988,6 +1135,7 @@ export default function SpaceIndex({
             const prevLocalZ = localActor.z;
 
             campus.updateDoors(roomsRef.current);
+            applyCipanasEnvironment();
 
             const curBuilding = campus.getBuildingAt(localActor.x, localActor.z, localActor.y);
             const inFps = checkFps(curBuilding);
@@ -1003,7 +1151,21 @@ export default function SpaceIndex({
             let moving = false;
             const baseSpeed = (localActor.bikeId ? 16.5 : (inFps ? 7.5 : 11.5)) * dt;
 
-            if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
+            if (droneModeRef.current) {
+                const droneSpeed = 20 * dt;
+                const sinY = Math.sin(droneState.yaw);
+                const cosY = Math.cos(droneState.yaw);
+                if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
+                    const forward = -dz;
+                    const strafe = dx;
+                    droneState.x = Math.max(-68, Math.min(68, droneState.x + (forward * sinY - strafe * cosY) * droneSpeed));
+                    droneState.z = Math.max(-72, Math.min(80, droneState.z + (forward * cosY + strafe * sinY) * droneSpeed));
+                }
+                if (keys['q']) droneState.y = Math.min(44, droneState.y + 12 * dt);
+                if (keys['e']) droneState.y = Math.max(2.5, droneState.y - 12 * dt);
+                dx = 0;
+                dz = 0;
+            } else if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
                 if (!isSeatLockedByLearning()) {
                     standUpLocal();
                     localActor.pendingSeatId = null;
@@ -1014,14 +1176,41 @@ export default function SpaceIndex({
                     dz = 0;
                 }
             }
-            if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
+            if (droneModeRef.current) {
+                const droneSpeed = 20 * dt;
+                const sinY = Math.sin(droneState.yaw);
+                const cosY = Math.cos(droneState.yaw);
+                if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
+                    const forward = -dz;
+                    const strafe = dx;
+                    droneState.x = Math.max(-68, Math.min(68, droneState.x + (forward * sinY - strafe * cosY) * droneSpeed));
+                    droneState.z = Math.max(-72, Math.min(80, droneState.z + (forward * cosY + strafe * sinY) * droneSpeed));
+                }
+                if (keys['q']) droneState.y = Math.min(44, droneState.y + 12 * dt);
+                if (keys['e']) droneState.y = Math.max(2.5, droneState.y - 12 * dt);
+                dx = 0;
+                dz = 0;
+            } else if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
                 const len = Math.hypot(dx, dz);
                 const ix = dx / len;
                 const iz = dz / len;
 
                 let moveX = ix;
                 let moveZ = iz;
-                if (inFps) {
+                if (droneModeRef.current) {
+                desiredCamPos.set(droneState.x, droneState.y, droneState.z);
+                camera.position.lerp(desiredCamPos, 0.25);
+                const cosP = Math.cos(droneState.pitch);
+                lookTarget.set(
+                    camera.position.x + Math.sin(droneState.yaw) * cosP * 10,
+                    camera.position.y + Math.sin(droneState.pitch) * 10,
+                    camera.position.z + Math.cos(droneState.yaw) * cosP * 10
+                );
+                camera.lookAt(lookTarget);
+                localActor.mesh.visible = true;
+                localActor.mesh.position.set(localActor.x, baseY + (localActor.seatId ? 0.14 : 0), localActor.z);
+                localActor.lbl.wrap.style.display = 'none';
+            } else if (inFps) {
                     const forward = -iz;
                     const strafe = ix;
                     const sinY = Math.sin(localActor.fpsYaw);
@@ -1092,7 +1281,20 @@ export default function SpaceIndex({
             const w = container.clientWidth;
             const h = container.clientHeight;
 
-            if (inFps) {
+            if (droneModeRef.current) {
+                desiredCamPos.set(droneState.x, droneState.y, droneState.z);
+                camera.position.lerp(desiredCamPos, 0.25);
+                const cosP = Math.cos(droneState.pitch);
+                lookTarget.set(
+                    camera.position.x + Math.sin(droneState.yaw) * cosP * 10,
+                    camera.position.y + Math.sin(droneState.pitch) * 10,
+                    camera.position.z + Math.cos(droneState.yaw) * cosP * 10
+                );
+                camera.lookAt(lookTarget);
+                localActor.mesh.visible = true;
+                localActor.mesh.position.set(localActor.x, baseY + (localActor.seatId ? 0.14 : 0), localActor.z);
+                localActor.lbl.wrap.style.display = 'none';
+            } else if (inFps) {
                 if (localActor.bikeId) {
                     const activeBike = campus.bikes?.find((b) => b.id === localActor.bikeId);
                     if (activeBike) {
@@ -1152,7 +1354,20 @@ export default function SpaceIndex({
 
             // Room labels (hidden in FPS mode)
             campus.buildings.forEach((b) => {
-                if (inFps) {
+                if (droneModeRef.current) {
+                desiredCamPos.set(droneState.x, droneState.y, droneState.z);
+                camera.position.lerp(desiredCamPos, 0.25);
+                const cosP = Math.cos(droneState.pitch);
+                lookTarget.set(
+                    camera.position.x + Math.sin(droneState.yaw) * cosP * 10,
+                    camera.position.y + Math.sin(droneState.pitch) * 10,
+                    camera.position.z + Math.cos(droneState.yaw) * cosP * 10
+                );
+                camera.lookAt(lookTarget);
+                localActor.mesh.visible = true;
+                localActor.mesh.position.set(localActor.x, baseY + (localActor.seatId ? 0.14 : 0), localActor.z);
+                localActor.lbl.wrap.style.display = 'none';
+            } else if (inFps) {
                     b.labelEl.style.display = 'none';
                     return;
                 }
@@ -1665,6 +1880,129 @@ export default function SpaceIndex({
         }
     }
 
+    async function openCurhatModal() {
+        setCurhatModalOpen(true);
+        if (isGuruOrAdmin) {
+            try {
+                const res = await fetch('/space/curhats', { headers: { Accept: 'application/json' } });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (Array.isArray(data.curhats)) setCurhats(data.curhats);
+                }
+            } catch {}
+        }
+    }
+
+    async function handleSaveWish(e) {
+        e.preventDefault();
+        if (!wishText.trim()) return;
+        setSavingWish(true);
+        try {
+            const res = await fetch('/space/wishes', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ message: wishText.trim(), color: wishColor }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data.wishes)) setWishes(data.wishes);
+                setWishText('');
+                setNotice('🌳 Harapanmu sudah digantung di Pohon Harapan!');
+                setTimeout(() => setNotice(null), 2500);
+            }
+        } finally {
+            setSavingWish(false);
+        }
+    }
+
+    async function handleSaveCurhat(e) {
+        e.preventDefault();
+        if (!curhatSubject.trim() || !curhatMessage.trim()) return;
+        setSavingCurhat(true);
+        try {
+            const res = await fetch('/space/curhats', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({
+                    subject: curhatSubject.trim(),
+                    message: curhatMessage.trim(),
+                    is_anonymous: curhatAnon,
+                }),
+            });
+            if (res.ok) {
+                setCurhatSubject('');
+                setCurhatMessage('');
+                setCurhatModalOpen(false);
+                setNotice('💌 Pesan curhat aman terkirim ke Ruang BK');
+                setTimeout(() => setNotice(null), 2600);
+            }
+        } finally {
+            setSavingCurhat(false);
+        }
+    }
+
+    async function handleSaveEnvironment(nextEnv) {
+        setSavingEnv(true);
+        try {
+            const res = await fetch('/space/environment', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify(nextEnv),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (data.environment) {
+                    envRef.current = data.environment;
+                    lastEnvSigRef.current = JSON.stringify(data.environment);
+                    setEnvState(data.environment);
+                }
+                setEnvModalOpen(false);
+                setNotice('🌤️ Suasana Cipanas diperbarui');
+                setTimeout(() => setNotice(null), 2200);
+            }
+        } finally {
+            setSavingEnv(false);
+        }
+    }
+
+    async function handleTriggerPhotoSession() {
+        const res = await fetch('/space/photo-session', {
+            method: 'POST',
+            headers: csrfHeaders(),
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (data.photo_countdown) {
+                lastPhotoIdRef.current = data.photo_countdown.id;
+                setPhotoCountdown(data.photo_countdown);
+            }
+        }
+    }
+
+    useEffect(() => {
+        if (!photoCountdown?.trigger_at_ms) return undefined;
+        let captured = false;
+        const timer = setInterval(() => {
+            const remMs = photoCountdown.trigger_at_ms - Date.now();
+            if (remMs > 0) {
+                setPhotoSecondsLeft(Math.ceil(remMs / 1000));
+            } else if (!captured) {
+                captured = true;
+                setPhotoSecondsLeft(null);
+                setPhotoCountdown(null);
+                setPhotoFlash(true);
+                setTimeout(() => setPhotoFlash(false), 320);
+                if (isGuruOrAdmin) {
+                    apiRef.current.captureFramedPhoto?.();
+                } else {
+                    setNotice('📸 Cekrek! Foto bersama diambil oleh Guru');
+                    setTimeout(() => setNotice(null), 2400);
+                }
+            }
+        }, 120);
+        return () => clearInterval(timer);
+    }, [photoCountdown, isGuruOrAdmin]);
+
     const sameRoomParticipants = participantsState.filter((p) => p.room_slug === uiState.room);
     const canSpeakNow = isGuruOrAdmin || !uiState.isTeacherRoom || uiState.micAllowed;
     const isPublishing = canSpeakNow && uiState.micOn;
@@ -2121,6 +2459,26 @@ export default function SpaceIndex({
                             >
                                 🏅
                             </button>
+                            {(uiState.room === 'gazebo-taman' || uiState.room === 'yard') && (
+                                <button
+                                    type="button"
+                                    onClick={() => setWishModalOpen(true)}
+                                    title="Pohon Harapan"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-base text-emerald-900 cursor-pointer"
+                                >
+                                    🌳
+                                </button>
+                            )}
+                            {uiState.room === 'ruang-konseling' && (
+                                <button
+                                    type="button"
+                                    onClick={openCurhatModal}
+                                    title="Kotak Curhat BK"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-violet-200 bg-violet-50 text-base text-violet-900 cursor-pointer"
+                                >
+                                    💌
+                                </button>
+                            )}
                             {uiState.room === 'lapangan' && (
                                 <button
                                     type="button"
@@ -2278,6 +2636,47 @@ export default function SpaceIndex({
                                 )}
                                 <button
                                     type="button"
+                                    onClick={() => setEnvModalOpen(true)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 cursor-pointer hover:bg-sky-100"
+                                >
+                                    🌤️ Cuaca &amp; Api Unggun
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const next = !droneMode;
+                                        setDroneMode(next);
+                                        apiRef.current.setDroneEnabled?.(next);
+                                    }}
+                                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                        droneMode ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-zinc-200 bg-white hover:bg-zinc-50'
+                                    }`}
+                                >
+                                    🚁 {droneMode ? 'Drone: ON' : 'Drone Cam'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleTriggerPhotoSession}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-900 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer hover:bg-zinc-800"
+                                >
+                                    📸 Foto Bersama
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setWishModalOpen(true)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
+                                >
+                                    🌳 Harapan
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={openCurhatModal}
+                                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer hover:bg-zinc-50"
+                                >
+                                    💌 Curhat BK
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={handleSummon}
                                     className="inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 cursor-pointer hover:bg-amber-100"
                                 >
@@ -2311,7 +2710,27 @@ export default function SpaceIndex({
                                 >
                                     🏅 Lencana ({claimedBadgeIds.length}/{satriaBadges.length})
                                 </button>
-                                {uiState.room === 'lapangan' && (
+                                {(uiState.room === 'gazebo-taman' || uiState.room === 'yard') && (
+                                <button
+                                    type="button"
+                                    onClick={() => setWishModalOpen(true)}
+                                    title="Pohon Harapan"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-base text-emerald-900 cursor-pointer"
+                                >
+                                    🌳
+                                </button>
+                            )}
+                            {uiState.room === 'ruang-konseling' && (
+                                <button
+                                    type="button"
+                                    onClick={openCurhatModal}
+                                    title="Kotak Curhat BK"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-violet-200 bg-violet-50 text-base text-violet-900 cursor-pointer"
+                                >
+                                    💌
+                                </button>
+                            )}
+                            {uiState.room === 'lapangan' && (
                                     <button
                                         type="button"
                                         onClick={() => setBasketModalOpen(true)}
@@ -2411,6 +2830,299 @@ export default function SpaceIndex({
                     </aside>
                 )}
             </main>
+
+            {/* Drone Cam Altitude Controls */}
+            {droneMode && isGuruOrAdmin && (
+                <div className="fixed top-20 right-4 z-40 flex flex-col gap-1.5 rounded-2xl border border-zinc-700 bg-zinc-950/90 p-2 text-xs text-white shadow-xl backdrop-blur">
+                    <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">🚁 Drone Cam</div>
+                    <button
+                        type="button"
+                        onClick={() => apiRef.current.moveDroneAltitude?.(3)}
+                        className="rounded-lg bg-zinc-800 px-2.5 py-1.5 font-semibold cursor-pointer hover:bg-zinc-700"
+                    >
+                        ⬆️ Naik (Q)
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => apiRef.current.moveDroneAltitude?.(-3)}
+                        className="rounded-lg bg-zinc-800 px-2.5 py-1.5 font-semibold cursor-pointer hover:bg-zinc-700"
+                    >
+                        ⬇️ Turun (E)
+                    </button>
+                </div>
+            )}
+
+            {/* Foto Bersama Countdown & Flash */}
+            {photoSecondsLeft !== null && (
+                <div className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/30">
+                    <div className="text-7xl font-black text-white drop-shadow-2xl animate-bounce">{photoSecondsLeft}</div>
+                    <div className="mt-2 rounded-full bg-zinc-950/80 px-4 py-1.5 text-sm font-bold text-amber-300">
+                        📸 Bersiap Foto Bersama!
+                    </div>
+                </div>
+            )}
+            {photoFlash && <div className="pointer-events-none fixed inset-0 z-50 bg-white/90" />}
+
+            {/* Captured Framed Photo Preview Modal */}
+            {capturedPhotoUrl && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">📸 Foto Kenangan Virtual Satria</h2>
+                            <button
+                                type="button"
+                                onClick={() => setCapturedPhotoUrl(null)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+                        <img src={capturedPhotoUrl} alt="Foto Bersama Virtual Satria" className="mb-3 w-full rounded-xl border border-zinc-200" />
+                        <div className="flex justify-end gap-2">
+                            <a
+                                href={capturedPhotoUrl}
+                                download={`virtual-satria-${Date.now()}.png`}
+                                className="rounded-xl bg-[#021A54] px-4 py-2 text-xs font-bold text-white hover:bg-[#032675]"
+                            >
+                                ⬇️ Simpan Foto PNG
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Cuaca & Waktu Cipanas + Api Unggun Modal */}
+            {envModalOpen && isGuruOrAdmin && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">🌤️ Cuaca Cipanas &amp; Api Unggun</h2>
+                            <button
+                                type="button"
+                                onClick={() => setEnvModalOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className="mb-3">
+                            <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Waktu Kampus</label>
+                            <div className="grid grid-cols-5 gap-1.5">
+                                {[
+                                    { id: 'auto', label: 'Auto WIB' },
+                                    { id: 'pagi', label: '🌅 Pagi' },
+                                    { id: 'siang', label: '☀️ Siang' },
+                                    { id: 'sore', label: '🌇 Sore' },
+                                    { id: 'malam', label: '🌙 Malam' },
+                                ].map((t) => (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => setEnvState((prev) => ({ ...prev, time_mode: t.id }))}
+                                        className={`rounded-lg border py-2 text-[11px] font-semibold cursor-pointer ${
+                                            envState.time_mode === t.id ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white'
+                                        }`}
+                                    >
+                                        {t.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="mb-3">
+                            <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Cuaca Khas Cipanas</label>
+                            <div className="grid grid-cols-3 gap-2">
+                                {[
+                                    { id: 'auto', label: 'Otomatis' },
+                                    { id: 'cerah', label: '☀️ Cerah' },
+                                    { id: 'kabut', label: '🌫️ Kabut Sejuk' },
+                                ].map((wOpt) => (
+                                    <button
+                                        key={wOpt.id}
+                                        type="button"
+                                        onClick={() => setEnvState((prev) => ({ ...prev, weather: wOpt.id }))}
+                                        className={`rounded-lg border py-2 text-xs font-semibold cursor-pointer ${
+                                            envState.weather === wOpt.id ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white'
+                                        }`}
+                                    >
+                                        {wOpt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <label className="mb-4 flex items-center gap-2 rounded-xl border border-orange-200 bg-orange-50 p-3 text-xs font-semibold text-orange-950 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={Boolean(envState.campfire)}
+                                onChange={(e) => setEnvState((prev) => ({ ...prev, campfire: e.target.checked }))}
+                                className="h-4 w-4 accent-orange-600"
+                            />
+                            🔥 Nyalakan Api Unggun Pramuka di Lapangan SATRIA
+                        </label>
+
+                        <div className="flex flex-wrap justify-between gap-2">
+                            <button
+                                type="button"
+                                onClick={() => handleSaveEnvironment({ time_mode: 'malam', weather: 'cerah', campfire: true })}
+                                className="rounded-xl border border-orange-300 bg-orange-100 px-3 py-2 text-xs font-bold text-orange-950 cursor-pointer hover:bg-orange-200"
+                            >
+                                🔥 Preset Malam Api Unggun
+                            </button>
+                            <button
+                                type="button"
+                                disabled={savingEnv}
+                                onClick={() => handleSaveEnvironment(envState)}
+                                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white cursor-pointer hover:bg-zinc-800 disabled:opacity-50"
+                            >
+                                {savingEnv ? 'Menyimpan...' : 'Terapkan'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Pohon Harapan Gazebo Modal */}
+            {wishModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">🌳 Pohon Harapan Gazebo Taman</h2>
+                            <button
+                                type="button"
+                                onClick={() => setWishModalOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveWish} className="mb-4 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                            <textarea
+                                rows={2}
+                                maxLength={240}
+                                value={wishText}
+                                onChange={(e) => setWishText(e.target.value)}
+                                placeholder="Tulis cita-cita, harapan, atau pesan kenanganmu untuk digantung di pohon..."
+                                className="w-full rounded-lg border border-zinc-200 bg-white p-2.5 text-xs focus:border-zinc-900 focus:outline-none"
+                                required
+                            />
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                    {['#F59E0B', '#EC4899', '#10B981', '#3B82F6', '#8B5CF6'].map((c) => (
+                                        <button
+                                            key={c}
+                                            type="button"
+                                            onClick={() => setWishColor(c)}
+                                            className={`h-6 w-6 rounded-full border-2 cursor-pointer ${wishColor === c ? 'border-zinc-900 scale-110' : 'border-white'}`}
+                                            style={{ backgroundColor: c }}
+                                        />
+                                    ))}
+                                </div>
+                                <button
+                                    type="submit"
+                                    disabled={savingWish}
+                                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer hover:bg-emerald-600 disabled:opacity-50"
+                                >
+                                    {savingWish ? 'Menggantung...' : '🎀 Gantung Harapan'}
+                                </button>
+                            </div>
+                        </form>
+
+                        <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                            {wishes.map((w) => (
+                                <div
+                                    key={w.id}
+                                    className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs"
+                                    style={{ borderLeftWidth: 4, borderLeftColor: w.color || '#F59E0B' }}
+                                >
+                                    <div className="font-bold text-zinc-900">{w.author_name}</div>
+                                    <p className="mt-0.5 text-zinc-700">{w.message}</p>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Kotak Curhat Ruang BK Modal */}
+            {curhatModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-base font-bold text-zinc-900">💌 Kotak Curhat Ruang BK</h2>
+                            <button
+                                type="button"
+                                onClick={() => setCurhatModalOpen(false)}
+                                className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 cursor-pointer hover:bg-zinc-100"
+                            >
+                                ✕ Tutup
+                            </button>
+                        </div>
+
+                        {isGuruOrAdmin ? (
+                            <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                                {curhats.length === 0 ? (
+                                    <p className="py-6 text-center text-xs text-zinc-500">Belum ada surat curhat masuk di Kotak BK.</p>
+                                ) : (
+                                    curhats.map((c) => (
+                                        <div key={c.id} className="rounded-xl border border-violet-200 bg-violet-50/60 p-3 text-xs">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-bold text-violet-950">{c.subject}</span>
+                                                <span className="rounded-full bg-violet-200 px-2 py-0.5 text-[10px] font-bold text-violet-900">
+                                                    {c.sender_name}
+                                                </span>
+                                            </div>
+                                            <p className="mt-1 whitespace-pre-line text-zinc-700">{c.message}</p>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        ) : (
+                            <form onSubmit={handleSaveCurhat} className="space-y-3">
+                                <p className="text-xs text-zinc-600">
+                                    Ceritakan keluh kesah atau konsultasi belajarmu secara aman. Hanya Guru/Admin BK yang dapat membaca kotak ini.
+                                </p>
+                                <input
+                                    type="text"
+                                    maxLength={120}
+                                    value={curhatSubject}
+                                    onChange={(e) => setCurhatSubject(e.target.value)}
+                                    placeholder="Topik singkat (misal: Kesulitan belajar / Pertemanan)"
+                                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-zinc-900 focus:outline-none"
+                                    required
+                                />
+                                <textarea
+                                    rows={4}
+                                    maxLength={1500}
+                                    value={curhatMessage}
+                                    onChange={(e) => setCurhatMessage(e.target.value)}
+                                    placeholder="Tulis pesanmu untuk Guru BK..."
+                                    className="w-full rounded-xl border border-zinc-200 p-3 text-xs focus:border-zinc-900 focus:outline-none"
+                                    required
+                                />
+                                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={curhatAnon}
+                                        onChange={(e) => setCurhatAnon(e.target.checked)}
+                                        className="h-4 w-4 accent-violet-600"
+                                    />
+                                    Kirim sebagai Anonim (tanpa nama)
+                                </label>
+                                <button
+                                    type="submit"
+                                    disabled={savingCurhat}
+                                    className="w-full rounded-xl bg-violet-700 py-2.5 text-xs font-bold text-white cursor-pointer hover:bg-violet-600 disabled:opacity-50"
+                                >
+                                    {savingCurhat ? 'Mengirim...' : '💌 Masukkan ke Kotak BK'}
+                                </button>
+                            </form>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* Mading Digital Modal */}
             {madingModalOpen && (

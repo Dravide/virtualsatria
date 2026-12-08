@@ -808,6 +808,24 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
     bkTable.position.set(46, 0.34, 10);
     scene.add(bkTable);
 
+    // Kotak Curhat 3D di Ruang Konseling (BK)
+    const curhatPost = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.9, 0.14),
+        new THREE.MeshStandardMaterial({ color: '#334155' })
+    );
+    curhatPost.position.set(48.3, 0.45, 10.7);
+    const curhatBoxMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.65, 0.52, 0.45),
+        new THREE.MeshStandardMaterial({ color: '#7C3AED', roughness: 0.4 })
+    );
+    curhatBoxMesh.position.set(48.3, 1.12, 10.7);
+    const curhatSlot = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.06, 0.47),
+        new THREE.MeshStandardMaterial({ color: '#FDE68A' })
+    );
+    curhatSlot.position.set(48.3, 1.24, 10.7);
+    scene.add(curhatPost, curhatBoxMesh, curhatSlot);
+
     // Gazebo Taman (10 Kursi)
     const gzDeck = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.3, 0.18, 8), new THREE.MeshStandardMaterial({ color: '#D97706' }));
     gzDeck.position.set(15, 0.09, -20);
@@ -826,6 +844,67 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
     gzLbl.textContent = 'Gazebo Taman';
     labelsLayer.appendChild(gzLbl);
     buildings.push({ slug: 'gazebo-taman', name: 'Gazebo Taman', x: 15, z: -20, w: 8.6, d: 8.6, type: 'gazebo', floorColor: '#FDE68A', spawnX: 15, spawnZ: -15.2, labelEl: gzLbl, rotY: 0 });
+
+    // Pohon Harapan 3D di sebelah Gazebo Taman
+    const wishingTreeGroup = new THREE.Group();
+    wishingTreeGroup.position.set(9.6, 0, -20);
+    const wTrunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.42, 2.2, 8),
+        new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.85 })
+    );
+    wTrunk.position.y = 1.1;
+    const wCanopy1 = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(1.75, 0),
+        new THREE.MeshStandardMaterial({ color: '#16A34A', roughness: 0.8 })
+    );
+    wCanopy1.position.y = 2.9;
+    const wCanopy2 = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(1.25, 0),
+        new THREE.MeshStandardMaterial({ color: '#22C55E', roughness: 0.8 })
+    );
+    wCanopy2.position.set(0.4, 3.7, -0.2);
+    wishingTreeGroup.add(wTrunk, wCanopy1, wCanopy2);
+
+    const wishingRibbons = [];
+    const ribbonColors = ['#F59E0B', '#EC4899', '#3B82F6', '#F43F5E', '#A855F7', '#FACC15'];
+    for (let r = 0; r < 8; r++) {
+        const ang = (r / 8) * Math.PI * 2;
+        const rib = new THREE.Mesh(
+            new THREE.BoxGeometry(0.1, 0.42, 0.04),
+            new THREE.MeshStandardMaterial({ color: ribbonColors[r % ribbonColors.length], emissive: ribbonColors[r % ribbonColors.length], emissiveIntensity: 0.2 })
+        );
+        rib.position.set(Math.cos(ang) * 1.4, 2.25 + (r % 2) * 0.25, Math.sin(ang) * 1.4);
+        wishingTreeGroup.add(rib);
+        wishingRibbons.push(rib);
+    }
+    scene.add(wishingTreeGroup);
+
+    // Api Unggun Pramuka 3D di tengah Lapangan SATRIA
+    const campfireGroup = new THREE.Group();
+    campfireGroup.position.set(-34, 0, 7);
+    campfireGroup.visible = false;
+    const logMat = new THREE.MeshStandardMaterial({ color: '#572808', roughness: 0.9 });
+    for (let l = 0; l < 4; l++) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.5, 7), logMat);
+        log.position.y = 0.14;
+        log.rotation.z = Math.PI / 2 - 0.18;
+        log.rotation.y = (l / 4) * Math.PI;
+        campfireGroup.add(log);
+    }
+    const flameOuter = new THREE.Mesh(
+        new THREE.ConeGeometry(0.52, 1.45, 7),
+        new THREE.MeshStandardMaterial({ color: '#F97316', emissive: '#EA580C', emissiveIntensity: 0.9, transparent: true, opacity: 0.88 })
+    );
+    flameOuter.position.y = 0.78;
+    const flameInner = new THREE.Mesh(
+        new THREE.ConeGeometry(0.28, 0.95, 7),
+        new THREE.MeshStandardMaterial({ color: '#FACC15', emissive: '#FDE047', emissiveIntensity: 1.0 })
+    );
+    flameInner.position.y = 0.62;
+    const campfireLight = new THREE.PointLight('#FB923C', 2.6, 26);
+    campfireLight.position.set(0, 1.6, 0);
+    campfireGroup.add(flameOuter, flameInner, campfireLight);
+    scene.add(campfireGroup);
 
     // Instanced Trees
     const treeCoords = [
@@ -1076,6 +1155,17 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
             }
         });
 
+        wishingRibbons.forEach((rib, idx) => {
+            rib.rotation.z = Math.sin(t * 1.3 + idx) * 0.18;
+        });
+
+        if (campfireGroup.visible) {
+            const flicker = 0.9 + Math.sin(nowMs * 0.015) * 0.14 + Math.cos(nowMs * 0.023) * 0.08;
+            flameOuter.scale.set(1, flicker, 1);
+            flameInner.scale.set(1, 0.85 + Math.cos(nowMs * 0.019) * 0.2, 1);
+            campfireLight.intensity = 2.2 + Math.sin(nowMs * 0.018) * 0.6;
+        }
+
         if (activeBallThrow) {
             const elapsed = nowMs - activeBallThrow.startAt;
             const p = Math.min(1, elapsed / activeBallThrow.duration);
@@ -1130,6 +1220,9 @@ export function buildCampusMap(scene, labelsLayer, badges = [], passusPhotos = [
         madingMesh,
         trophyMesh: trophyShelf,
         passusPhotoMeshes,
+        curhatBoxMesh,
+        wishingTreeMesh: wishingTreeGroup,
+        campfireGroup,
         whiteboardMeshes,
         teacherChairMeshes,
         basketMeshes,

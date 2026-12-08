@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Space;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\BadgeClaim;
+use App\Models\Curhat;
 use App\Models\GameScore;
 use App\Models\MadingPost;
 use App\Models\PassusPhoto;
@@ -13,6 +14,7 @@ use App\Models\SatriaBadge;
 use App\Models\SpacePresence;
 use App\Models\Trophy;
 use App\Models\User;
+use App\Models\Wish;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -96,6 +98,12 @@ class SpaceController extends Controller
                 ->all(),
             'badgeLeaderboard' => $this->serializeBadgeLeaderboard(),
             'basketLeaderboard' => $this->serializeBasketLeaderboard(),
+            'wishes' => Wish::query()->orderByDesc('id')->limit(30)->get(),
+            'curhats' => ($user->isGuru() || $user->isAdmin())
+                ? Curhat::query()->orderByDesc('id')->limit(40)->get()
+                : [],
+            'environment' => $this->getEnvironment(),
+            'photoCountdown' => Cache::get('space_photo_countdown'),
         ]);
     }
 
@@ -197,6 +205,8 @@ class SpaceController extends Controller
             'rooms' => $this->serializeRooms(),
             'participants' => $this->serializeParticipants(),
             'active_summon' => Cache::get('space_summon'),
+            'environment' => $this->getEnvironment(),
+            'photo_countdown' => Cache::get('space_photo_countdown'),
         ]);
     }
 
@@ -349,7 +359,126 @@ class SpaceController extends Controller
             'rooms' => $sendRooms,
             'participants' => $this->serializeParticipants(),
             'active_summon' => Cache::get('space_summon'),
+            'environment' => $this->getEnvironment(),
+            'photo_countdown' => Cache::get('space_photo_countdown'),
         ]);
+    }
+
+    public function updateEnvironment(Request $request): JsonResponse
+    {
+        if (! $request->user()->isGuru() && ! $request->user()->isAdmin()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'time_mode' => ['required', 'string', 'in:auto,pagi,siang,sore,malam'],
+            'weather' => ['required', 'string', 'in:auto,cerah,kabut'],
+            'campfire' => ['required', 'boolean'],
+        ]);
+
+        $env = [
+            'time_mode' => $validated['time_mode'],
+            'weather' => $validated['weather'],
+            'campfire' => (bool) $validated['campfire'],
+            'updated_at' => now()->toIso8601String(),
+        ];
+
+        Cache::put('space_environment', $env, 86400);
+
+        return response()->json(['environment' => $env]);
+    }
+
+    public function storeWish(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'message' => ['required', 'string', 'max:240'],
+            'color' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        $wish = Wish::query()->create([
+            'user_id' => $request->user()->id,
+            'author_name' => $request->user()->name,
+            'message' => trim($validated['message']),
+            'color' => $validated['color'] ?? '#F59E0B',
+        ]);
+
+        return response()->json([
+            'wish' => $wish,
+            'wishes' => Wish::query()->orderByDesc('id')->limit(30)->get(),
+        ]);
+    }
+
+    public function listCurhats(Request $request): JsonResponse
+    {
+        if (! $request->user()->isGuru() && ! $request->user()->isAdmin()) {
+            abort(403);
+        }
+
+        return response()->json([
+            'curhats' => Curhat::query()->orderByDesc('id')->limit(40)->get(),
+        ]);
+    }
+
+    public function storeCurhat(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:120'],
+            'message' => ['required', 'string', 'max:1500'],
+            'is_anonymous' => ['nullable', 'boolean'],
+        ]);
+
+        $isAnon = (bool) ($validated['is_anonymous'] ?? false);
+
+        Curhat::query()->create([
+            'user_id' => $request->user()->id,
+            'sender_name' => $isAnon ? 'Siswa Anonim' : $request->user()->name,
+            'is_anonymous' => $isAnon,
+            'subject' => trim($validated['subject']),
+            'message' => trim($validated['message']),
+            'is_read' => false,
+        ]);
+
+        return response()->json([
+            'message' => 'Pesan curhat berhasil dikirim ke Kotak BK.',
+        ]);
+    }
+
+    public function triggerPhotoSession(Request $request): JsonResponse
+    {
+        if (! $request->user()->isGuru() && ! $request->user()->isAdmin()) {
+            abort(403);
+        }
+
+        $countdown = [
+            'id' => Str::random(10),
+            'by' => $request->user()->name,
+            'trigger_at_ms' => (int) round(microtime(true) * 1000) + 3400,
+        ];
+
+        Cache::put('space_photo_countdown', $countdown, now()->addSeconds(10));
+
+        return response()->json(['photo_countdown' => $countdown]);
+    }
+
+    /**
+     * @return array{time_mode: string, weather: string, campfire: bool}
+     */
+    private function getEnvironment(): array
+    {
+        $cached = Cache::get('space_environment');
+        if (is_array($cached)) {
+            return [
+                'time_mode' => (string) ($cached['time_mode'] ?? 'auto'),
+                'weather' => (string) ($cached['weather'] ?? 'auto'),
+                'campfire' => (bool) ($cached['campfire'] ?? false),
+            ];
+        }
+
+        return [
+            'time_mode' => 'auto',
+            'weather' => 'auto',
+            'campfire' => false,
+        ];
     }
 
     public function toggleDoor(Request $request, Room $room): JsonResponse
